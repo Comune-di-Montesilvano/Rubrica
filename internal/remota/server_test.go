@@ -455,3 +455,31 @@ func TestErroriAnnunciati(t *testing.T) {
 		t.Errorf("errore ricerca non focalizzabile: %s", body)
 	}
 }
+
+func TestCercaNumeriBrevi(t *testing.T) {
+	e := newTestEnv(t, false)
+	e.fake.res = Risultati{
+		Persone: []Persona{
+			{Nome: "GIANNI DAMICO", Interno: "820", Breve: "0820"},
+			{Nome: "Luca Verdi", Breve: "0731"}, // solo numero breve: ora visibile
+		},
+		Altri: []Altro{{Nome: "BIBLIOTECA CENTRALE", Breve: "7151"}, {Nome: "Senza Codice", Breve: " "}},
+	}
+	body := e.cerca(t, e.login(t), "ve")
+	for _, want := range []string{
+		`<h4>Gianni Damico, interno <span class="num"><span aria-hidden="true">820</span><span class="sr">8 2 0</span></span>, numero breve <span class="num"><span aria-hidden="true">0820</span><span class="sr">0 8 2 0</span></span></h4>`,
+		`<h4>Luca Verdi, numero breve <span class="num"><span aria-hidden="true">0731</span><span class="sr">0 7 3 1</span></span></h4>`,
+		`<h4>Biblioteca Centrale, numero breve <span class="num"><span aria-hidden="true">7151</span><span class="sr">7 1 5 1</span></span></h4>`,
+		"3 risultati per «ve»",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("manca %q", want)
+		}
+	}
+	if p, a := strings.Index(body, "<h3>Persone</h3>"), strings.Index(body, "<h3>Altri numeri</h3>"); p < 0 || a < 0 || a < p {
+		t.Errorf("Altri numeri deve seguire Persone: persone=%d altri=%d", p, a)
+	}
+	if strings.Contains(body, "cellulare") || strings.Contains(body, "Senza Codice") {
+		t.Error("parola cellulare o voce senza codice presenti")
+	}
+}

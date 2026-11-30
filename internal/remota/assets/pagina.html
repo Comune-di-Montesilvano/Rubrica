@@ -43,9 +43,18 @@
     <h3>Persone</h3>
     {{range .Persone}}
     <div class="persona">
-      <h4>{{leggibile .Nome}}, interno <span class="num"><span aria-hidden="true">{{.Interno}}</span><span class="sr">{{cifre .Interno}}</span></span></h4>
+      <h4>{{leggibile .Nome}}{{if .Interno}}, interno <span class="num"><span aria-hidden="true">{{.Interno}}</span><span class="sr">{{cifre .Interno}}</span></span>{{end}}{{if .Breve}}, numero breve <span class="num"><span aria-hidden="true">{{.Breve}}</span><span class="sr">{{cifre .Breve}}</span></span>{{end}}</h4>
       {{if .Reparto}}<p class="reparto">{{leggibile .Reparto}}</p>{{end}}
     </div>
+    {{end}}
+  </section>
+  {{end}}
+
+  {{if .Altri}}
+  <section>
+    <h3>Altri numeri</h3>
+    {{range .Altri}}
+    <h4>{{leggibile .Nome}}, numero breve <span class="num"><span aria-hidden="true">{{.Breve}}</span><span class="sr">{{cifre .Breve}}</span></span></h4>
     {{end}}
   </section>
   {{end}}

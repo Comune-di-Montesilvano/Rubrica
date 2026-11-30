@@ -17,6 +17,13 @@ type Persona struct {
 	Reparto string `json:"reparto"`
 	Interno string `json:"interno"`
 	Mail    string `json:"mail"`
+	Breve   string `json:"breve"` // numero breve del centralino (mai il numero reale)
+}
+
+// Altro: numero breve del centralino non associato a un dipendente.
+type Altro struct {
+	Nome  string `json:"nome"`
+	Breve string `json:"breve"`
 }
 
 // Ufficio: gruppo di chiamata restituito da /api/cerca con gruppi=1.
@@ -29,6 +36,7 @@ type Ufficio struct {
 type Risultati struct {
 	Uffici  []Ufficio `json:"gruppi"`
 	Persone []Persona `json:"contatti"`
+	Altri   []Altro   `json:"altri"`
 }
 
 // Cercatore: sorgente dei risultati (il Client verso Rubrica, o un finto nei test).
@@ -49,7 +57,7 @@ func NewClient(baseURL string) *Client {
 
 func (c *Client) Cerca(ctx context.Context, q string) (Risultati, error) {
 	var out Risultati
-	v := url.Values{"q": {q}, "limite": {"25"}, "gruppi": {"1"}}
+	v := url.Values{"q": {q}, "limite": {"25"}, "gruppi": {"1"}, "brevi": {"1"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api/cerca?"+v.Encode(), nil)
 	if err != nil {
 		return out, err

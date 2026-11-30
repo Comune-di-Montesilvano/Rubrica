@@ -269,7 +269,7 @@ func (s *Server) handleCerca(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		data.Risultati = conNumero(res)
-		switch tot := len(data.Uffici) + len(data.Persone); tot {
+		switch tot := len(data.Uffici) + len(data.Persone) + len(data.Altri); tot {
 		case 0:
 			data.Esito = "Nessun risultato per «" + data.Q + "». Prova con il solo cognome."
 		case 1:
@@ -294,8 +294,13 @@ func conNumero(res Risultati) Risultati {
 		}
 	}
 	for _, p := range res.Persone {
-		if strings.TrimSpace(p.Interno) != "" {
+		if strings.TrimSpace(p.Interno) != "" || strings.TrimSpace(p.Breve) != "" {
 			out.Persone = append(out.Persone, p)
+		}
+	}
+	for _, a := range res.Altri {
+		if strings.TrimSpace(a.Breve) != "" {
+			out.Altri = append(out.Altri, a)
 		}
 	}
 	return out

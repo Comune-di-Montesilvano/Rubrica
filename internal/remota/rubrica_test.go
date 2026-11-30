@@ -13,10 +13,10 @@ import (
 func TestClientCerca(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if r.URL.Path != "/api/cerca" || q.Get("q") != "rossi" || q.Get("limite") != "25" || q.Get("gruppi") != "1" {
+		if r.URL.Path != "/api/cerca" || q.Get("q") != "rossi" || q.Get("limite") != "25" || q.Get("gruppi") != "1" || q.Get("brevi") != "1" {
 			t.Errorf("richiesta inattesa: %s", r.URL)
 		}
-		w.Write([]byte(`{"gruppi":[{"nome":"Ufficio Tributi","numero":"600"}],"contatti":[{"uid":"mrossi","nome":"Mario Rossi","reparto":"Tributi","interno":"700, 701","mail":"m@x.it"}]}`))
+		w.Write([]byte(`{"gruppi":[{"nome":"Ufficio Tributi","numero":"600"}],"contatti":[{"uid":"mrossi","nome":"Mario Rossi","reparto":"Tributi","interno":"700, 701","mail":"m@x.it","breve":"0700"}],"altri":[{"nome":"BIBLIOTECA CENTRALE","breve":"7151"}]}`))
 	}))
 	defer srv.Close()
 
@@ -26,7 +26,8 @@ func TestClientCerca(t *testing.T) {
 	}
 	want := Risultati{
 		Uffici:  []Ufficio{{Nome: "Ufficio Tributi", Numero: "600"}},
-		Persone: []Persona{{Nome: "Mario Rossi", Reparto: "Tributi", Interno: "700, 701", Mail: "m@x.it"}},
+		Persone: []Persona{{Nome: "Mario Rossi", Reparto: "Tributi", Interno: "700, 701", Mail: "m@x.it", Breve: "0700"}},
+		Altri:   []Altro{{Nome: "BIBLIOTECA CENTRALE", Breve: "7151"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v", got)
