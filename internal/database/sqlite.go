@@ -163,6 +163,14 @@ func (db *DB) migrate() error {
 		updated_at DATETIME NOT NULL
 	);
 
+	-- numeri brevi del centralino (solo attivi, mai il numero reale): vedi short_numbers.go
+	CREATE TABLE IF NOT EXISTS short_numbers (
+		pbx_id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL DEFAULT '',
+		code TEXT NOT NULL DEFAULT '',
+		updated_at DATETIME
+	);
+
 	CREATE TABLE IF NOT EXISTS areas (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		key TEXT NOT NULL UNIQUE,
