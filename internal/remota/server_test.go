@@ -41,6 +41,7 @@ func newTestEnv(t *testing.T, trustProxy bool) *testEnv {
 	cfg := Config{Port: "8090", RubricaURL: "http://x", Password: testPassword, SessionSecret: strings.Repeat("k", 32), TrustProxy: trustProxy}
 	s := NewServer(cfg, e.fake, e.lim)
 	s.Sleep = func(d time.Duration) { e.sleeps = append(e.sleeps, d) }
+	s.Now = e.clock.now
 	e.h = s.Handler()
 	return e
 }
@@ -346,5 +347,52 @@ func TestCifre(t *testing.T) {
 		if got := cifre(in); got != want {
 			t.Errorf("cifre(%q) = %q, atteso %q", in, got, want)
 		}
+	}
+}
+
+func TestXForwardedForNonIP(t *testing.T) {
+	e := newTestEnv(t, true)
+	for i := 0; i < 10; i++ {
+		c, tok := e.loginForm(t)
+		e.postLogin(c, tok, "sbagliata", "10.0.0.1:5", fmt.Sprintf("spazzatura-%d", i))
+	}
+	c, tok := e.loginForm(t)
+	if rec := e.postLogin(c, tok, testPassword, "10.0.0.1:5", "altra-spazzatura"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("XFF non IP usato come chiave: %d", rec.Code)
+	}
+	e.lim.mu.Lock()
+	n := len(e.lim.ips)
+	e.lim.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("chiavi nel limiter: %d", n)
+	}
+}
+
+func TestSessioneScadeDopo7Giorni(t *testing.T) {
+	e := newTestEnv(t, false)
+	c := e.login(t)
+	e.clock.add(7*24*time.Hour - time.Minute)
+	if rec := e.do(httptest.NewRequest("GET", "/", nil), c); rec.Code != 200 {
+		t.Fatalf("sessione scaduta troppo presto: %d", rec.Code)
+	}
+	e.clock.add(2 * time.Minute)
+	if rec := e.do(httptest.NewRequest("GET", "/", nil), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("sessione di 7 giorni ancora valida: %d", rec.Code)
+	}
+}
+
+func TestErroriAnnunciati(t *testing.T) {
+	e := newTestEnv(t, false)
+	c, tok := e.loginForm(t)
+	body := e.postLogin(c, tok, "sbagliata", "1.1.1.1:5", "").Body.String()
+	for _, want := range []string{`id="errore"`, `aria-invalid="true"`, `aria-describedby="errore"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("login: manca %q", want)
+		}
+	}
+	e.fake.err = errors.New("giù")
+	body = e.cerca(t, e.login(t), "rossi")
+	if !strings.Contains(body, `id="esito"`) || !strings.Contains(body, "Ricerca non disponibile, riprova tra poco.") {
+		t.Errorf("errore ricerca non focalizzabile: %s", body)
 	}
 }

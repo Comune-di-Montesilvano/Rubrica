@@ -40,6 +40,8 @@ type Server struct {
 
 	// Sleep applica il ritardo dei login falliti (sostituibile nei test).
 	Sleep func(time.Duration)
+	// Now è l'orologio per la scadenza della sessione (sostituibile nei test).
+	Now func() time.Time
 }
 
 func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
@@ -53,11 +55,15 @@ func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	}
+	// NewCookieStore imposta i codec a 30 giorni: va riallineato, altrimenti
+	// un cookie copiato resterebbe decodificabile oltre la durata di sessione.
+	store.MaxAge(int(sessionAge / time.Second))
 	tmpl := template.Must(template.New("").Funcs(template.FuncMap{"cifre": cifre}).ParseFS(assets, "assets/*.html"))
 	return &Server{
 		cfg: cfg, cerca: c, lim: l, store: store, tmpl: tmpl,
 		pwSum: sha256.Sum256([]byte(cfg.Password)),
 		Sleep: time.Sleep,
+		Now:   time.Now,
 	}
 }
 
@@ -114,9 +120,12 @@ func (s *Server) session(r *http.Request) *sessions.Session {
 	return sess
 }
 
-func authenticated(sess *sessions.Session) bool {
+// authenticated: sessione con login fatto e non scaduta (scadenza nella
+// sessione stessa, così non dipende dal Max-Age che manda il browser).
+func (s *Server) authenticated(sess *sessions.Session) bool {
 	ok, _ := sess.Values["auth"].(bool)
-	return ok
+	exp, _ := sess.Values["exp"].(int64)
+	return ok && s.Now().Unix() < exp
 }
 
 // csrfToken: token della sessione, creato se manca.
@@ -143,8 +152,13 @@ func (s *Server) clientIP(r *http.Request) string {
 	if s.cfg.TrustProxy {
 		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
 		for i := len(parts) - 1; i >= 0; i-- {
-			if ip := strings.TrimSpace(parts[i]); ip != "" {
-				return ip
+			if hop := strings.TrimSpace(parts[i]); hop != "" {
+				// un valore che non è un IP (falsificato o malformato) non
+				// diventa una chiave del limiter: si ripiega su RemoteAddr.
+				if ip := net.ParseIP(hop); ip != nil {
+					return ip.String()
+				}
+				break
 			}
 		}
 	}
@@ -175,7 +189,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, sess *sessi
 
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
-	if authenticated(sess) {
+	if s.authenticated(sess) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -203,6 +217,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.lim.Success(ip)
 	log.Printf("[remota] login riuscito ip=%s", ip)
 	sess.Values["auth"] = true
+	sess.Values["exp"] = s.Now().Add(sessionAge).Unix()
 	delete(sess.Values, "csrf")
 	csrfToken(sess) // token nuovo dopo il login
 	if err := sess.Save(r, w); err != nil {
@@ -236,7 +251,7 @@ type paginaData struct {
 
 func (s *Server) handleCerca(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
-	if !authenticated(sess) {
+	if !s.authenticated(sess) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}

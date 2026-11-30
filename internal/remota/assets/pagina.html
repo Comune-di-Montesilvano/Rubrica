@@ -24,7 +24,7 @@
     </div>
   </form>
 
-  {{if .Errore}}<p role="alert" class="errore">Ricerca non disponibile, riprova tra poco.</p>{{end}}
+  {{if .Errore}}<p id="esito" tabindex="-1" role="alert" class="errore">Ricerca non disponibile, riprova tra poco.</p>{{end}}
 
   {{if .Esito}}
   <h2 id="esito" tabindex="-1">{{.Esito}}</h2>
