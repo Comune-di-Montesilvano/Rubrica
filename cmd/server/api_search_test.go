@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Comune-di-Montesilvano/Rubrica/internal/database"
@@ -161,5 +162,64 @@ func TestAPISearchGroupsShortQuery(t *testing.T) {
 	setupAPI(t)
 	if got := string(apiSearchRaw(t, "q=a&gruppi=1")); got != "{\"gruppi\":[],\"contatti\":[]}\n" {
 		t.Fatalf("risposta %q", got)
+	}
+}
+
+type apiSearchBreviResp struct {
+	Gruppi   []apiGroup   `json:"gruppi"`
+	Contatti []apiContact `json:"contatti"`
+	Altri    []apiAltro   `json:"altri"`
+}
+
+func TestAPISearchBrevi(t *testing.T) {
+	setupAPI(t)
+	addContact(t, database.Contact{UID: "gdamico", DisplayName: "Gianni D'Amico", Email: "g@example.it", LDAPExt: "820"})
+	addContact(t, database.Contact{UID: "ddis", DisplayName: "Dario Disattivo", Email: "d@example.it", Disabled: true})
+	if err := db.ReplaceShortNumbers([]database.ShortNumber{
+		{PBXID: 1, Name: "GIANNI DAMICO", Code: "0820"},
+		{PBXID: 2, Name: "BIBLIOTECA CENTRALE", Code: "7151"},
+		{PBXID: 3, Name: "DARIO DISATTIVO", Code: "0700"},
+		{PBXID: 4, Name: "ASILO D'ANNUNZIO", Code: "7200"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(q string) apiSearchBreviResp {
+		t.Helper()
+		var out apiSearchBreviResp
+		if err := json.Unmarshal(apiSearchRaw(t, "q="+q+"&gruppi=1&brevi=1"), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if r := get("amico"); len(r.Contatti) != 1 || r.Contatti[0].Breve != "0820" || len(r.Altri) != 0 {
+		t.Errorf("amico: %+v", r)
+	}
+	if r := get("biblio"); len(r.Altri) != 1 || r.Altri[0] != (apiAltro{Nome: "BIBLIOTECA CENTRALE", Breve: "7151"}) {
+		t.Errorf("biblio: %+v", r.Altri)
+	}
+	if r := get("7151"); len(r.Altri) != 1 {
+		t.Errorf("per codice: %+v", r.Altri)
+	}
+	if r := get("dannunzio"); len(r.Altri) != 1 || r.Altri[0].Breve != "7200" {
+		t.Errorf("nome normalizzato: %+v", r.Altri)
+	}
+	if r := get("dario"); len(r.Altri) != 0 || len(r.Contatti) != 0 {
+		t.Errorf("disattivato visibile: %+v", r)
+	}
+	if got := string(apiSearchRaw(t, "q=zzz&gruppi=1&brevi=1")); got != "{\"gruppi\":[],\"contatti\":[],\"altri\":[]}\n" {
+		t.Errorf("vuoto: %q", got)
+	}
+}
+
+func TestAPISearchSenzaBreviInvariata(t *testing.T) {
+	setupAPI(t)
+	addContact(t, database.Contact{UID: "gdamico", DisplayName: "Gianni D'Amico", Email: "g@example.it", LDAPExt: "820"})
+	if err := db.ReplaceShortNumbers([]database.ShortNumber{{PBXID: 1, Name: "GIANNI DAMICO", Code: "0820"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"q=amico", "q=amico&gruppi=1", "q=amico&brevi=1"} {
+		if body := string(apiSearchRaw(t, q)); strings.Contains(body, "breve") || strings.Contains(body, "altri") {
+			t.Errorf("%s: %s", q, body)
+		}
 	}
 }

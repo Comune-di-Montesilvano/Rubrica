@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Comune-di-Montesilvano/Rubrica/internal/pbx"
 )
 
 // apiSearchLimit: voci restituite di default da /api/cerca (la tendina del
@@ -18,6 +20,7 @@ const (
 	apiSearchLimit    = 8
 	apiSearchMaxLimit = 25
 	apiGroupsLimit    = 10
+	apiAltriLimit     = 10
 )
 
 // apiContact: voce di /api/cerca, usata dalla ricerca a tendina di CruscottoPA.
@@ -27,6 +30,14 @@ type apiContact struct {
 	Reparto string `json:"reparto"`
 	Interno string `json:"interno"`
 	Mail    string `json:"mail"`
+	Breve   string `json:"breve,omitempty"` // solo con brevi=1 (rubrica remota)
+}
+
+// apiAltro: numero breve del centralino non associato a un dipendente
+// (scuole, uffici esterni, ditte), solo con brevi=1.
+type apiAltro struct {
+	Nome  string `json:"nome"`
+	Breve string `json:"breve"`
 }
 
 // apiGroup: gruppo di chiamata (ufficio) restituito con `gruppi=1`.
@@ -71,6 +82,50 @@ func searchGroups(q string, max int) ([]apiGroup, error) {
 	return out, nil
 }
 
+// attachShortNumbers associa i numeri brevi ai contatti trovati (campo
+// Breve) e ritorna quelli non associati a nessun dipendente il cui nome
+// (normalizzato, vedi pbx.NameKey) contiene ogni parola di q, o il cui codice
+// contiene q. Associazione calcolata a ogni richiesta: sempre allineata ad AD
+// e ai disattivati.
+func attachShortNumbers(q string, contacts []apiContact) ([]apiAltro, error) {
+	shorts, err := db.ListShortNumbers()
+	if err != nil {
+		return nil, err
+	}
+	names, err := db.ListContactNames()
+	if err != nil {
+		return nil, err
+	}
+	m := pbx.MatchShortNumbers(shorts, names)
+	for i := range contacts {
+		contacts[i].Breve = strings.Join(m.ByUID[contacts[i].UID], ", ")
+	}
+	qWords := strings.Fields(pbx.NameKey(q))
+	altri := []apiAltro{}
+	for _, s := range m.Others {
+		if strings.Contains(s.Code, q) || containsAll(pbx.NameKey(s.Name), qWords) {
+			altri = append(altri, apiAltro{Nome: s.Name, Breve: s.Code})
+		}
+	}
+	sort.SliceStable(altri, func(i, j int) bool { return altri[i].Nome < altri[j].Nome })
+	if len(altri) > apiAltriLimit {
+		altri = altri[:apiAltriLimit]
+	}
+	return altri, nil
+}
+
+func containsAll(s string, words []string) bool {
+	if len(words) == 0 {
+		return false
+	}
+	for _, w := range words {
+		if !strings.Contains(s, w) {
+			return false
+		}
+	}
+	return true
+}
+
 // formatExt: più interni in AD sono separati da ";" — mostrati "700, 701".
 func formatExt(s string) string {
 	return strings.ReplaceAll(s, ";", ", ")
@@ -84,6 +139,10 @@ func handleAPISearch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	withGroups := r.URL.Query().Get("gruppi") == "1"
+	// brevi=1 vale solo nella forma oggetto (gruppi=1): numeri brevi del
+	// centralino, usati solo dalla rubrica remota.
+	withShort := withGroups && r.URL.Query().Get("brevi") == "1"
+	altri := []apiAltro{}
 	out := []apiContact{}
 	groups := []apiGroup{}
 	fail := func(err error) {
@@ -111,6 +170,20 @@ func handleAPISearch(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if withShort {
+			if altri, err = attachShortNumbers(q, out); err != nil {
+				fail(err)
+				return
+			}
+		}
+	}
+	if withShort {
+		json.NewEncoder(w).Encode(struct {
+			Gruppi   []apiGroup   `json:"gruppi"`
+			Contatti []apiContact `json:"contatti"`
+			Altri    []apiAltro   `json:"altri"`
+		}{groups, out, altri})
+		return
 	}
 	if withGroups {
 		json.NewEncoder(w).Encode(struct {
