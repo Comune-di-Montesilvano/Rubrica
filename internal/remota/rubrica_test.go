@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,5 +82,15 @@ func TestClientCercaTimeout(t *testing.T) {
 func TestClientTimeoutDefault(t *testing.T) {
 	if d := NewClient("http://x").http.Timeout; d != 5*time.Second {
 		t.Fatalf("timeout %v", d)
+	}
+}
+
+func TestClientErroreSenzaQuery(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	_, err := NewClient(url).Cerca(context.Background(), "cognomesegreto")
+	if err == nil || strings.Contains(err.Error(), "cognomesegreto") {
+		t.Fatalf("la query compare nell'errore (finirebbe nei log): %v", err)
 	}
 }

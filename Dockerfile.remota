@@ -1,0 +1,25 @@
+# Rubrica remota: binario statico senza cgo (niente SQLite), immagine distroless.
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags="-X main.AppVersion=${VERSION} -s -w" \
+    -o rubrica-remota \
+    ./cmd/remota
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=builder /build/rubrica-remota /rubrica-remota
+
+USER nonroot:nonroot
+EXPOSE 8090
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["/rubrica-remota", "-healthcheck"]
+
+ENTRYPOINT ["/rubrica-remota"]

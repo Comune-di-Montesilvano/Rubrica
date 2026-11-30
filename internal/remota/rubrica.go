@@ -3,6 +3,7 @@ package remota
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -55,6 +56,12 @@ func (c *Client) Cerca(ctx context.Context, q string) (Risultati, error) {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// *url.Error riporta l'URL con la query: la si toglie, la ricerca
+		// non deve finire nei log.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = fmt.Errorf("rubrica: %s %s: %w", ue.Op, c.base, ue.Err)
+		}
 		return out, err
 	}
 	defer resp.Body.Close()
