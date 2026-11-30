@@ -38,9 +38,9 @@ per "Gianni D'Amico"), a volte con prefissi ("O.F.", "DITTA - ").
 
 ## Obiettivi
 
-- Persona con numero breve: "Gianni D'Amico, interno 820, cellulare 0820".
+- Persona con numero breve: "Gianni D'Amico, interno 820, numero breve 0820".
   Una persona senza interno ma con numero breve ora ha un numero da comporre
-  e compare ("Luca Verdi, cellulare 0731").
+  e compare ("Luca Verdi, numero breve 0731").
 - Sezione **"Altri numeri"** dopo Persone: numeri brevi non associati a un
   dipendente, cercati per nome o codice ("Biblioteca Centrale, numero breve
   7151").
@@ -148,8 +148,9 @@ senza, risposta invariata (CruscottoPA, test esistenti).
 - `Persona` + `Breve` (`json:"breve"`); `Risultati` + `Altri` (`Nome`,
   `Breve`); il client chiede `brevi=1`.
 - `conNumero`: una persona resta se ha interno **o** breve.
-- Titolo persona: "Nome, interno 8 2 0, cellulare 0 8 2 0"; solo breve:
-  "Nome, cellulare 0 7 3 1". Stessa resa a cifre (testo `.sr`).
+- Titolo persona: "Nome, interno 8 2 0, numero breve 0 8 2 0"; solo breve:
+  "Nome, numero breve 0 7 3 1". Si legge sempre "numero breve", mai
+  "cellulare" (richiesta dell'utente). Stessa resa a cifre (testo `.sr`).
 - Sezione `<h3>Altri numeri</h3>` dopo Persone: `<h4>Nome, numero breve 7 1 5 1</h4>`
   con `leggibile` sul nome. Contata nel totale.
 
