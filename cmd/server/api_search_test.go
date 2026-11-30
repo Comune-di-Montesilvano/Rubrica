@@ -223,3 +223,46 @@ func TestAPISearchSenzaBreviInvariata(t *testing.T) {
 		}
 	}
 }
+
+func TestAPISearchBreviPersona(t *testing.T) {
+	setupAPI(t)
+	addContact(t, database.Contact{UID: "gdamico", DisplayName: "Gianni D'Amico", Email: "g@example.it", LDAPExt: "820", Department: "Tributi"})
+	// solo numero breve: niente mail, interno, numero → la ricerca normale lo scarta
+	addContact(t, database.Contact{UID: "lverdi", DisplayName: "Luca Verdi"})
+	addContact(t, database.Contact{UID: "ddis", DisplayName: "Dario Disattivo", Disabled: true})
+	if err := db.ReplaceShortNumbers([]database.ShortNumber{
+		{PBXID: 1, Name: "GIANNI DAMICO", Code: "0820"},
+		{PBXID: 2, Name: "LUCA VERDI", Code: "0731"},
+		{PBXID: 3, Name: "DARIO DISATTIVO", Code: "0700"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(q string) apiSearchBreviResp {
+		t.Helper()
+		var out apiSearchBreviResp
+		if err := json.Unmarshal(apiSearchRaw(t, "q="+q+"&gruppi=1&brevi=1"), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// codice breve del dipendente → la persona, con interno e reparto
+	if r := get("0820"); len(r.Contatti) != 1 || r.Contatti[0] != (apiContact{UID: "gdamico", Nome: "Gianni D'Amico", Reparto: "Tributi", Interno: "820", Mail: "g@example.it", Breve: "0820"}) || len(r.Altri) != 0 {
+		t.Errorf("0820: %+v", r)
+	}
+	// persona con solo breve: per nome e per codice
+	for _, q := range []string{"verdi", "0731"} {
+		if r := get(q); len(r.Contatti) != 1 || r.Contatti[0].UID != "lverdi" || r.Contatti[0].Breve != "0731" || len(r.Altri) != 0 {
+			t.Errorf("%s: %+v", q, r)
+		}
+	}
+	// nessun doppione se la ricerca normale l'ha già trovata
+	if r := get("amico"); len(r.Contatti) != 1 {
+		t.Errorf("doppione: %+v", r.Contatti)
+	}
+	// disattivato mai, né per codice né per nome
+	for _, q := range []string{"0700", "disattivo"} {
+		if r := get(q); len(r.Contatti) != 0 || len(r.Altri) != 0 {
+			t.Errorf("%s: disattivato visibile %+v", q, r)
+		}
+	}
+}

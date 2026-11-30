@@ -139,9 +139,10 @@ senza, risposta invariata (CruscottoPA, test esistenti).
 - `altri`: numeri brevi non associati (né esclusi né ambigui) il cui nome
   contiene `q` (confronto sulla chiave normalizzata, così "damic" trova
   "D'Amico") o il cui codice contiene `q`; ordinati per nome, max 10.
-- Caso residuo: un contatto con solo numero breve, senza mail né interno, non
-  esce dalla ricerca contatti attuale. Trascurato salvo emerga (ruling del
-  builder).
+- Dipendenti con numero breve non trovati dalla ricerca contatti (cercati per
+  codice, es. "0820", o senza mail/interno/numero) vengono aggiunti a
+  `contatti` (entro `limite`, disattivati e cancellati mai), con interno e
+  reparto se presenti.
 
 ### Rubrica remota
 

@@ -83,24 +83,66 @@ func searchGroups(q string, max int) ([]apiGroup, error) {
 }
 
 // attachShortNumbers associa i numeri brevi ai contatti trovati (campo
-// Breve) e ritorna quelli non associati a nessun dipendente il cui nome
-// (normalizzato, vedi pbx.NameKey) contiene ogni parola di q, o il cui codice
-// contiene q. Associazione calcolata a ogni richiesta: sempre allineata ad AD
-// e ai disattivati.
-func attachShortNumbers(q string, contacts []apiContact) ([]apiAltro, error) {
+// Breve), aggiunge (fino a limit) i dipendenti con numero breve che la
+// ricerca normale non trova — cercati per codice, o senza mail/interno/numero
+// — e ritorna gli "altri": numeri brevi non associati a nessun dipendente il
+// cui nome (normalizzato, vedi pbx.NameKey) contiene ogni parola di q, o il
+// cui codice contiene q. Associazione calcolata a ogni richiesta: sempre
+// allineata ad AD e ai disattivati.
+func attachShortNumbers(q string, contacts []apiContact, limit int) ([]apiContact, []apiAltro, error) {
 	shorts, err := db.ListShortNumbers()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names, err := db.ListContactNames()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	m := pbx.MatchShortNumbers(shorts, names)
+	found := map[string]bool{}
 	for i := range contacts {
 		contacts[i].Breve = strings.Join(m.ByUID[contacts[i].UID], ", ")
+		found[contacts[i].UID] = true
 	}
 	qWords := strings.Fields(pbx.NameKey(q))
+
+	// dipendenti con numero breve non trovati dalla ricerca normale
+	nameOf := map[string]string{}
+	for _, n := range names {
+		nameOf[n.UID] = n.Name
+	}
+	var extra []string
+	for uid, codes := range m.ByUID {
+		if found[uid] {
+			continue
+		}
+		hit := containsAll(pbx.NameKey(nameOf[uid]), qWords)
+		for _, c := range codes {
+			hit = hit || strings.Contains(c, q)
+		}
+		if hit {
+			extra = append(extra, uid)
+		}
+	}
+	sort.Slice(extra, func(i, j int) bool { return strings.ToLower(nameOf[extra[i]]) < strings.ToLower(nameOf[extra[j]]) })
+	for _, uid := range extra {
+		if len(contacts) >= limit {
+			break
+		}
+		c, err := db.GetContact(uid) // nil se disattivato o cancellato
+		if err != nil {
+			return nil, nil, err
+		}
+		if c == nil {
+			continue
+		}
+		interno := formatExt(c.LDAPExt)
+		if interno == "" {
+			interno = c.PrimaryNumber
+		}
+		contacts = append(contacts, apiContact{UID: c.UID, Nome: c.DisplayName, Reparto: c.Department, Interno: interno, Mail: c.Email, Breve: strings.Join(m.ByUID[uid], ", ")})
+	}
+
 	altri := []apiAltro{}
 	for _, s := range m.Others {
 		if strings.Contains(s.Code, q) || containsAll(pbx.NameKey(s.Name), qWords) {
@@ -111,7 +153,7 @@ func attachShortNumbers(q string, contacts []apiContact) ([]apiAltro, error) {
 	if len(altri) > apiAltriLimit {
 		altri = altri[:apiAltriLimit]
 	}
-	return altri, nil
+	return contacts, altri, nil
 }
 
 func containsAll(s string, words []string) bool {
@@ -151,7 +193,8 @@ func handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"errore":"ricerca non riuscita"}`))
 	}
 	if utf8.RuneCountInString(q) >= 2 {
-		results, err := pbService.SearchContactsWithGroups(q, parseLimit(r.URL.Query().Get("limite")))
+		limit := parseLimit(r.URL.Query().Get("limite"))
+		results, err := pbService.SearchContactsWithGroups(q, limit)
 		if err != nil {
 			fail(err)
 			return
@@ -171,7 +214,7 @@ func handleAPISearch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if withShort {
-			if altri, err = attachShortNumbers(q, out); err != nil {
+			if out, altri, err = attachShortNumbers(q, out, limit); err != nil {
 				fail(err)
 				return
 			}
