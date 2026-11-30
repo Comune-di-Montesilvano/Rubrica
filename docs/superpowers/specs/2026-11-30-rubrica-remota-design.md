@@ -164,15 +164,18 @@ Sketch:
 - Dopo una ricerca il focus va al titolo dei risultati (`<h2 tabindex="-1">`,
   "N risultati per «q»", N = uffici + persone), così lo screen reader annuncia subito l'esito;
   il campo resta precompilato per correggere la ricerca.
-- Prima la sezione "Uffici" (`<h3>` per sezione, ogni gruppo una riga: nome e
-  numero, stesso `aria-label` a cifre separate dell'interno), poi "Persone".
-  Sezione vuota → non mostrata.
-- Ogni persona è un `<h4>` col nome (navigabile con il tasto H dello screen
-  reader), seguito da una lista con reparto, interno, email.
-- Interno = campo `interno` dell'API così com'è (più interni già come "700, 701";
-  se manca l'interno l'API mette `primary_number`). Testo semplice, non link:
-  si compone sul telefono VoIP. `aria-label` con cifre separate ("7 0 0") così
-  lo screen reader non legge "settecento". Email come `mailto:`.
+- Prima la sezione "Uffici", poi "Persone" (`<h3>`), sezione vuota non mostrata.
+  **Nome e numero subito**: ogni voce è un `<h4>` "Nome, interno 700" /
+  "Ufficio, numero 600" (con il tasto H lo screen reader legge nome e numero
+  insieme); per la persona il reparto segue **per ultimo** in un paragrafo.
+  Niente mail (non serve al centralinista) e niente elenchi puntati ("elenco
+  di N elementi" è rumore con la chiamata in linea). Senza interno: "Nome,
+  nessun interno".
+- Numeri letti cifra per cifra ("7 0 0"): testo nascosto per lo screen reader,
+  numero visivo `aria-hidden`.
+- Nomi e reparti tutti maiuscoli (centralino, AD) mostrati con l'iniziale
+  maiuscola per parola ("Alfredo Capogrosso", "D'Annunzio"): alcune voci
+  leggono le parole maiuscole lettera per lettera.
 - Zero risultati: messaggio esplicito ("Nessun risultato per «q». Prova con il
   solo cognome."). Meno di 2 caratteri: "Scrivi almeno 2 lettere".
 - Testo base ≥ 20px, interlinea 1.5, contrasto ≥ 7:1 (AAA per il testo), focus

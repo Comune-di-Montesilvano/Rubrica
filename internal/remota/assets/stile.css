@@ -59,10 +59,10 @@ button {
 .esci button { color: var(--accent); background: var(--bg); padding: 0.3rem 0.9rem; }
 a { color: var(--accent); text-decoration: underline; text-underline-offset: 0.15em; }
 :focus-visible, #esito:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
-ul { margin: 0; padding-left: 1.2rem; }
-.uffici li { margin: 0.3rem 0; }
-.persona { padding-bottom: 0.5rem; border-bottom: 1px solid var(--line); }
-.persona ul { list-style: none; padding-left: 0; color: var(--muted); }
+section > h4 { margin: 0.6rem 0; }
+.persona { padding: 0.1rem 0 0.4rem; border-bottom: 1px solid var(--line); }
+.persona h4 { margin: 0.5rem 0 0.1rem; }
+.reparto { margin: 0; color: var(--muted); }
 /* testo solo per screen reader (interni letti cifra per cifra) */
 .sr {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;

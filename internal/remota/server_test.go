@@ -248,13 +248,20 @@ func TestCercaRender(t *testing.T) {
 	}
 	body := e.cerca(t, e.login(t), "ro")
 	for _, want := range []string{
-		`id="esito"`, "2 risultati per «ro»",
-		`<span aria-hidden="true">600</span><span class="sr">6 0 0</span>`,
-		`<span aria-hidden="true">700, 701</span><span class="sr">7 0 0, 7 0 1</span>`,
-		"Mario &lt;b&gt;Rossi&lt;/b&gt;", "Tributi &amp; Co", `href="mailto:m@x.it"`, `value="ro"`,
+		`id="esito"`, "2 risultati per «ro»", `value="ro"`,
+		// nome e numero subito, nello stesso titolo (tasto H dello screen reader)
+		`<h4>Ufficio Tributi, numero <span class="num"><span aria-hidden="true">600</span><span class="sr">6 0 0</span></span></h4>`,
+		`<h4>Mario &lt;b&gt;Rossi&lt;/b&gt;, interno <span class="num"><span aria-hidden="true">700, 701</span><span class="sr">7 0 0, 7 0 1</span></span></h4>`,
+		// reparto per ultimo, dopo il titolo
+		`<p class="reparto">Tributi &amp; Co</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("manca %q", want)
+		}
+	}
+	for _, unwanted := range []string{"m@x.it", "mailto:", "Email", "<ul>", "<li>"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("presente %q (mail/elenchi non servono, rumore per lo screen reader)", unwanted)
 		}
 	}
 	if u, p := strings.Index(body, "<h3>Uffici</h3>"), strings.Index(body, "<h3>Persone</h3>"); u < 0 || p < 0 || u > p {
@@ -269,8 +276,49 @@ func TestCercaUnRisultatoSenzaUffici(t *testing.T) {
 	e := newTestEnv(t, false)
 	e.fake.res = Risultati{Persone: []Persona{{Nome: "Anna Bianchi", Interno: "702"}}}
 	body := e.cerca(t, e.login(t), "anna")
-	if !strings.Contains(body, "1 risultato per «anna»") || strings.Contains(body, "<h3>Uffici</h3>") || strings.Contains(body, "Email:") || strings.Contains(body, "Reparto:") {
+	if !strings.Contains(body, "1 risultato per «anna»") || strings.Contains(body, "<h3>Uffici</h3>") || strings.Contains(body, `class="reparto"`) {
 		t.Fatalf("%s", body)
+	}
+}
+
+func TestCercaSenzaInterno(t *testing.T) {
+	e := newTestEnv(t, false)
+	e.fake.res = Risultati{Persone: []Persona{{Nome: "Luca Verdi", Reparto: "Anagrafe"}}}
+	body := e.cerca(t, e.login(t), "luca")
+	if !strings.Contains(body, "<h4>Luca Verdi, nessun interno</h4>") {
+		t.Fatalf("%s", body)
+	}
+}
+
+func TestCercaMaiuscoleLeggibili(t *testing.T) {
+	e := newTestEnv(t, false)
+	e.fake.res = Risultati{
+		Uffici:  []Ufficio{{Nome: "UFFICIO PROTOCOLLO", Numero: "601"}},
+		Persone: []Persona{{Nome: "ALFREDO CAPOGROSSO", Reparto: "POLIZIA LOCALE", Interno: "590"}},
+	}
+	body := e.cerca(t, e.login(t), "al")
+	for _, want := range []string{"<h4>Ufficio Protocollo, numero", "<h4>Alfredo Capogrosso, interno", `<p class="reparto">Polizia Locale</p>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("manca %q", want)
+		}
+	}
+}
+
+func TestLeggibile(t *testing.T) {
+	cases := map[string]string{
+		"ALFREDO CAPOGROSSO":  "Alfredo Capogrosso",
+		"GABRIELE D'ANNUNZIO": "Gabriele D'Annunzio",
+		"ROSSI-BIANCHI ANNA":  "Rossi-Bianchi Anna",
+		"NICOLÒ DI ROSARIO":   "Nicolò Di Rosario",
+		"Mario Rossi":         "Mario Rossi",        // già misto: invariato
+		"Amministrazione IT":  "Amministrazione IT", // misto: invariato
+		"":                    "",
+		"700":                 "700",
+	}
+	for in, want := range cases {
+		if got := leggibile(in); got != want {
+			t.Errorf("leggibile(%q) = %q, atteso %q", in, got, want)
+		}
 	}
 }
 

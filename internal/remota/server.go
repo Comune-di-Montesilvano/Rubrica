@@ -58,7 +58,7 @@ func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
 	// NewCookieStore imposta i codec a 30 giorni: va riallineato, altrimenti
 	// un cookie copiato resterebbe decodificabile oltre la durata di sessione.
 	store.MaxAge(int(sessionAge / time.Second))
-	tmpl := template.Must(template.New("").Funcs(template.FuncMap{"cifre": cifre}).ParseFS(assets, "assets/*.html"))
+	tmpl := template.Must(template.New("").Funcs(template.FuncMap{"cifre": cifre, "leggibile": leggibile}).ParseFS(assets, "assets/*.html"))
 	return &Server{
 		cfg: cfg, cerca: c, lim: l, store: store, tmpl: tmpl,
 		pwSum: sha256.Sum256([]byte(cfg.Password)),
@@ -296,6 +296,27 @@ func cifre(s string) string {
 		}
 		b.WriteRune(r)
 		prevDigit = d
+	}
+	return b.String()
+}
+
+// leggibile riscrive un testo tutto maiuscolo (nomi dal centralino, reparti
+// da AD: "ALFREDO CAPOGROSSO") con l'iniziale maiuscola per parola, dopo
+// apostrofo e trattino ("D'Annunzio", "Rossi-Bianchi"): alcune voci italiane
+// leggono le parole maiuscole lettera per lettera come sigle. Un testo già
+// misto passa invariato. Stessa idea di sentenceCase in cmd/server.
+func leggibile(s string) string {
+	if s == "" || s != strings.ToUpper(s) || s == strings.ToLower(s) {
+		return s
+	}
+	var b strings.Builder
+	start := true
+	for _, r := range strings.ToLower(s) {
+		if start && unicode.IsLetter(r) {
+			r = unicode.ToUpper(r)
+		}
+		b.WriteRune(r)
+		start = strings.ContainsRune(" '-’", r)
 	}
 	return b.String()
 }
