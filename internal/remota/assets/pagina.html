@@ -43,7 +43,7 @@
     <h3>Persone</h3>
     {{range .Persone}}
     <div class="persona">
-      <h4>{{leggibile .Nome}}, {{if .Interno}}interno <span class="num"><span aria-hidden="true">{{.Interno}}</span><span class="sr">{{cifre .Interno}}</span></span>{{else}}nessun interno{{end}}</h4>
+      <h4>{{leggibile .Nome}}, interno <span class="num"><span aria-hidden="true">{{.Interno}}</span><span class="sr">{{cifre .Interno}}</span></span></h4>
       {{if .Reparto}}<p class="reparto">{{leggibile .Reparto}}</p>{{end}}
     </div>
     {{end}}

@@ -169,8 +169,9 @@ Sketch:
   "Ufficio, numero 600" (con il tasto H lo screen reader legge nome e numero
   insieme); per la persona il reparto segue **per ultimo** in un paragrafo.
   Niente mail (non serve al centralinista) e niente elenchi puntati ("elenco
-  di N elementi" è rumore con la chiamata in linea). Senza interno: "Nome,
-  nessun interno".
+  di N elementi" è rumore con la chiamata in linea). Le voci senza numero
+  (persone senza interno, uffici senza numero) non vengono mostrate né contate:
+  al centralinista non servono.
 - Numeri letti cifra per cifra ("7 0 0"): testo nascosto per lo screen reader,
   numero visivo `aria-hidden`.
 - Nomi e reparti tutti maiuscoli (centralino, AD) mostrati con l'iniziale

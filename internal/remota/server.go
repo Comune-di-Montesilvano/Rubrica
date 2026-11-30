@@ -268,8 +268,8 @@ func (s *Server) handleCerca(w http.ResponseWriter, r *http.Request) {
 			data.Errore = true
 			break
 		}
-		data.Risultati = res
-		switch tot := len(res.Uffici) + len(res.Persone); tot {
+		data.Risultati = conNumero(res)
+		switch tot := len(data.Uffici) + len(data.Persone); tot {
 		case 0:
 			data.Esito = "Nessun risultato per «" + data.Q + "». Prova con il solo cognome."
 		case 1:
@@ -282,6 +282,23 @@ func (s *Server) handleCerca(w http.ResponseWriter, r *http.Request) {
 	if err := s.tmpl.ExecuteTemplate(w, "pagina.html", data); err != nil {
 		log.Printf("[remota] template pagina: %v", err)
 	}
+}
+
+// conNumero toglie le voci senza un numero da comporre: al centralinista
+// servono solo per trasferire la chiamata.
+func conNumero(res Risultati) Risultati {
+	out := Risultati{}
+	for _, u := range res.Uffici {
+		if strings.TrimSpace(u.Numero) != "" {
+			out.Uffici = append(out.Uffici, u)
+		}
+	}
+	for _, p := range res.Persone {
+		if strings.TrimSpace(p.Interno) != "" {
+			out.Persone = append(out.Persone, p)
+		}
+	}
+	return out
 }
 
 // cifre separa con uno spazio le cifre consecutive ("700" → "7 0 0") così lo

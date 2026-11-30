@@ -281,12 +281,23 @@ func TestCercaUnRisultatoSenzaUffici(t *testing.T) {
 	}
 }
 
-func TestCercaSenzaInterno(t *testing.T) {
+func TestCercaSenzaNumeroEsclusi(t *testing.T) {
 	e := newTestEnv(t, false)
-	e.fake.res = Risultati{Persone: []Persona{{Nome: "Luca Verdi", Reparto: "Anagrafe"}}}
-	body := e.cerca(t, e.login(t), "luca")
-	if !strings.Contains(body, "<h4>Luca Verdi, nessun interno</h4>") {
-		t.Fatalf("%s", body)
+	e.fake.res = Risultati{
+		Uffici:  []Ufficio{{Nome: "Ufficio Vuoto", Numero: " "}, {Nome: "Ufficio Tari", Numero: "431"}},
+		Persone: []Persona{{Nome: "Angela Erspamer", Reparto: "Segreteria"}, {Nome: "Luca Verdi", Interno: "702"}},
+	}
+	body := e.cerca(t, e.login(t), "tari")
+	if strings.Contains(body, "Erspamer") || strings.Contains(body, "Ufficio Vuoto") || strings.Contains(body, "nessun interno") {
+		t.Errorf("voci senza numero mostrate")
+	}
+	if !strings.Contains(body, "2 risultati per «tari»") {
+		t.Errorf("conteggio deve escludere le voci senza numero")
+	}
+
+	e.fake.res = Risultati{Persone: []Persona{{Nome: "Angela Erspamer"}}}
+	if body := e.cerca(t, e.login(t), "erspamer"); !strings.Contains(body, "Nessun risultato per «erspamer»") || strings.Contains(body, "<h3>Persone</h3>") {
+		t.Errorf("solo voci senza numero: atteso nessun risultato")
 	}
 }
 
