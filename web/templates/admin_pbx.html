@@ -222,3 +222,34 @@
     <p class="helptext" style="text-align:center;padding:16px 0;">Nessun gruppo senza membri attivi da segnalare.</p>
     {{end}}
 </div>
+
+<div class="card" style="margin-top:16px;">
+    <h3>Numeri brevi con nome ambiguo</h3>
+    <div class="helptext" style="margin-bottom:10px;">
+        Numero breve del centralino il cui nome corrisponde a più contatti attivi: non viene associato a nessuno e non compare nella rubrica remota. Da sistemare rinominando la voce sul centralino. Calcolato all'ultimo sync PBX riuscito.
+    </div>
+    {{if .AmbiguousShortNumbers}}
+    <div class="modal-scroll-x">
+    <table>
+        <thead>
+            <tr>
+                <th>Numero breve</th>
+                <th>Nome sul centralino</th>
+                <th>Contatti omonimi</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .AmbiguousShortNumbers}}
+            <tr>
+                <td class="num">{{.Code}}</td>
+                <td>{{.Name}}</td>
+                <td class="num">{{.Count}}</td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+    </div>
+    {{else}}
+    <p class="helptext" style="text-align:center;padding:16px 0;">Nessun numero breve ambiguo da segnalare.</p>
+    {{end}}
+</div>

@@ -1384,6 +1384,7 @@ func pbxData(r *http.Request) map[string]interface{} {
 	data["ReclaimableExtensions"] = lastPBXSyncResult.Reclaimable
 	data["DisabledGroupMembers"] = lastPBXSyncResult.DisabledGroupMembers
 	data["EmptyActiveGroups"] = lastPBXSyncResult.EmptyActiveGroups
+	data["AmbiguousShortNumbers"] = lastPBXSyncResult.AmbiguousShortNumbers
 	if dups, err := db.ListDuplicateExtensions(); err != nil {
 		log.Printf("[ADMIN] Failed to list duplicate extensions: %v", err)
 	} else {
