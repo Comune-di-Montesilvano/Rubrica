@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -247,12 +248,12 @@ var (
 // ignorato), tipo canale, attivo. Righe senza checkbox snid, con meno di 2
 // celle o senza codice vengono ignorate. La pagina del ViVo è ISO-8859-1:
 // se il testo non è UTF-8 valido lo si converte. Esportata per i test.
-func ParseShortNumbers(html string) []ShortNumber {
-	if !utf8.ValidString(html) {
-		html = latin1ToUTF8(html)
+func ParseShortNumbers(page string) []ShortNumber {
+	if !utf8.ValidString(page) {
+		page = latin1ToUTF8(page)
 	}
 	var out []ShortNumber
-	for _, row := range rowRe.FindAllString(html, -1) {
+	for _, row := range rowRe.FindAllString(page, -1) {
 		m := snidRe.FindStringSubmatch(row)
 		if m == nil {
 			continue
@@ -261,7 +262,7 @@ func ParseShortNumbers(html string) []ShortNumber {
 		if len(cells) < 2 {
 			continue
 		}
-		code := strings.TrimSpace(cells[1][1])
+		code := strings.TrimSpace(html.UnescapeString(cells[1][1]))
 		if code == "" {
 			continue
 		}
@@ -270,7 +271,7 @@ func ParseShortNumbers(html string) []ShortNumber {
 		if em := enabledRe.FindStringSubmatch(row); em != nil {
 			enabled = em[1] == "on"
 		}
-		out = append(out, ShortNumber{PBXID: id, Name: strings.TrimSpace(cells[0][1]), Code: code, Enabled: enabled})
+		out = append(out, ShortNumber{PBXID: id, Name: strings.TrimSpace(html.UnescapeString(cells[0][1])), Code: code, Enabled: enabled})
 	}
 	return out
 }

@@ -99,3 +99,13 @@ func TestParseShortNumbersUTF8Invariato(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestParseShortNumbersEntitaHTML(t *testing.T) {
+	html := `<tr class="vivo_rowColor1"><td><input type="checkbox" id="snid[]" name="snid[]" value="1"></td>` +
+		`<td onclick="editShortNumber('1')">F.LLI ROSSI &amp; C. D&#39;ANGELO</td><td onclick="editShortNumber('1')">7100</td>` +
+		`<td onclick="editShortNumber('1')">x</td><td onclick="editShortNumber('1')">PSTN</td>` +
+		`<td onclick="editShortNumber('1')"><img src="/vivo_images/on.gif"></td></tr>`
+	if got := ParseShortNumbers(html); len(got) != 1 || got[0].Name != "F.LLI ROSSI & C. D'ANGELO" {
+		t.Fatalf("%+v", got)
+	}
+}

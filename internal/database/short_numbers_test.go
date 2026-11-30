@@ -51,6 +51,9 @@ func TestListContactNames(t *testing.T) {
 	want := map[string]ContactName{
 		"a": {UID: "a", Name: "Anna Attiva"},
 		"d": {UID: "d", Name: "Dario Disattivo", Disabled: true},
+		// cancellato (uscito da AD): trattato come disattivato, così il suo
+		// numero breve non ricompare tra gli "Altri numeri"
+		"c": {UID: "c", Name: "Carlo Cancellato", Disabled: true},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)

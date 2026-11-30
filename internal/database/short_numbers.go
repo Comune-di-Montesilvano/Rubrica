@@ -62,11 +62,12 @@ type ContactName struct {
 	Disabled bool
 }
 
-// ListContactNames: tutti i contatti non cancellati (qualunque source),
-// disattivati compresi — servono per escludere il numero breve di chi è
-// disattivato.
+// ListContactNames: tutti i contatti (qualunque source). I cancellati
+// (usciti da AD/dal perimetro) sono restituiti come Disabled: il numero
+// breve di chi non lavora più qui va escluso, non mostrato tra gli "Altri
+// numeri" sotto il suo nome.
 func (db *DB) ListContactNames() ([]ContactName, error) {
-	rows, err := db.Query(`SELECT uid, display_name, disabled FROM contacts WHERE deleted_at IS NULL`)
+	rows, err := db.Query(`SELECT uid, display_name, (disabled != 0 OR deleted_at IS NOT NULL) FROM contacts`)
 	if err != nil {
 		return nil, err
 	}
