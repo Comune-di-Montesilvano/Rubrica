@@ -8,10 +8,14 @@ import (
 
 type fakeClock struct{ t time.Time }
 
-func (c *fakeClock) now() time.Time          { return c.t }
-func (c *fakeClock) add(d time.Duration)     { c.t = c.t.Add(d) }
-func newFakeClock() *fakeClock               { return &fakeClock{t: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)} }
-func failN(l *Limiter, ip string, n int)     { for i := 0; i < n; i++ { l.Fail(ip) } }
+func (c *fakeClock) now() time.Time      { return c.t }
+func (c *fakeClock) add(d time.Duration) { c.t = c.t.Add(d) }
+func newFakeClock() *fakeClock           { return &fakeClock{t: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)} }
+func failN(l *Limiter, ip string, n int) {
+	for i := 0; i < n; i++ {
+		l.Fail(ip)
+	}
+}
 
 func TestLimiterBlocksAfterTen(t *testing.T) {
 	c := newFakeClock()
