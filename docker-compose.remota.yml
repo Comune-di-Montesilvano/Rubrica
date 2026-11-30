@@ -1,0 +1,23 @@
+# Rubrica remota: pagina di ricerca accessibile esposta su internet (dietro il
+# reverse proxy che termina HTTPS). Stack separato da docker-compose.yml:
+# interroga Rubrica in LAN via REMOTA_RUBRICA_URL. Niente env_file (vedi
+# CLAUDE.md, vincoli Portainer): ogni variabile è listata qui come ${VAR}.
+services:
+  rubrica-remota:
+    image: ghcr.io/comune-di-montesilvano/rubrica-remota:latest
+    pull_policy: always
+    build:
+      context: .
+      dockerfile: Dockerfile.remota
+      args:
+        VERSION: ${VERSION:-dev}
+    container_name: rubrica-remota
+    restart: unless-stopped
+    ports:
+      - "${REMOTA_PORT:-8090}:${REMOTA_PORT:-8090}"
+    environment:
+      - REMOTA_PORT=${REMOTA_PORT:-8090}
+      - REMOTA_RUBRICA_URL=${REMOTA_RUBRICA_URL}
+      - REMOTA_PASSWORD=${REMOTA_PASSWORD}
+      - REMOTA_SESSION_SECRET=${REMOTA_SESSION_SECRET}
+      - REMOTA_TRUST_PROXY=${REMOTA_TRUST_PROXY:-false}

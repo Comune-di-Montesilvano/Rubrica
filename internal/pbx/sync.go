@@ -335,6 +335,9 @@ type SyncResult struct {
 	Reclaimable          []ReclaimableExtension
 	DisabledGroupMembers []DisabledGroupMember
 	EmptyActiveGroups    []EmptyActiveGroup
+	// AmbiguousShortNumbers: numeri brevi con nome di più contatti attivi,
+	// non mostrati nella rubrica remota (vedi MatchShortNumbers).
+	AmbiguousShortNumbers []AmbiguousShort
 }
 
 // SyncPBX esegue un giro completo di sync (login, fetch, filtra, applica).
@@ -407,6 +410,14 @@ func SyncPBX(db *database.DB, onPhase func(phase string)) (SyncResult, error) {
 
 	if result.EmptyActiveGroups, err = FindEmptyActiveGroups(db); err != nil {
 		log.Printf("[PBX] Failed to compute empty active groups: %v", err)
+	}
+
+	// Numeri brevi (solo rubrica remota): un errore qui non fa fallire il
+	// sync, peer e gruppi sono già applicati.
+	onPhase("Recupero numeri brevi...")
+	syncShortNumbers(db, client.FetchShortNumbers)
+	if result.AmbiguousShortNumbers, err = FindAmbiguousShortNumbers(db); err != nil {
+		log.Printf("[PBX] Failed to compute ambiguous short numbers: %v", err)
 	}
 
 	log.Printf("[PBX] Sync completed: %d peers applied, %d call groups, %d name mismatches, %d reclaimable extensions",

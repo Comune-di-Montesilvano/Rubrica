@@ -9,12 +9,15 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Peer è un interno SIP come esposto da
@@ -211,4 +214,73 @@ func ParseCallGroups(html string) []CallGroup {
 		})
 	}
 	return groups
+}
+
+// ShortNumber: numero breve del centralino (menu "Numeri brevi"). Il numero
+// reale chiamato (colonna "Peer", quasi sempre un cellulare personale) NON
+// viene letto: al centralinista basta comporre il codice breve.
+type ShortNumber struct {
+	PBXID   int64
+	Name    string
+	Code    string
+	Enabled bool
+}
+
+// FetchShortNumbers scarica e parsa la tabella dei numeri brevi. Landing
+// verificata sul ViVo reale: shortnumbers_view → shortnumbers.
+func (c *Client) FetchShortNumbers() ([]ShortNumber, error) {
+	html, err := c.getWithLanding(
+		"vivo.index.php?module=extensions&mode=shortnumbers_view",
+		"vivo.index.php?module=extensions&mode=shortnumbers&hidetitle=yes",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return ParseShortNumbers(html), nil
+}
+
+var (
+	snidRe    = regexp.MustCompile(`name="snid\[\]"\s*value="(\d+)"`)
+	snCellsRe = regexp.MustCompile(`(?s)editShortNumber\('\d+'\)">(.*?)</td>`)
+)
+
+// ParseShortNumbers estrae i numeri brevi: celle nome, codice, (peer:
+// ignorato), tipo canale, attivo. Righe senza checkbox snid, con meno di 2
+// celle o senza codice vengono ignorate. La pagina del ViVo è ISO-8859-1:
+// se il testo non è UTF-8 valido lo si converte. Esportata per i test.
+func ParseShortNumbers(page string) []ShortNumber {
+	if !utf8.ValidString(page) {
+		page = latin1ToUTF8(page)
+	}
+	var out []ShortNumber
+	for _, row := range rowRe.FindAllString(page, -1) {
+		m := snidRe.FindStringSubmatch(row)
+		if m == nil {
+			continue
+		}
+		cells := snCellsRe.FindAllStringSubmatch(row, 2) // solo nome e codice: il peer non si legge
+		if len(cells) < 2 {
+			continue
+		}
+		code := strings.TrimSpace(html.UnescapeString(cells[1][1]))
+		if code == "" {
+			continue
+		}
+		id, _ := strconv.ParseInt(m[1], 10, 64)
+		enabled := false
+		if em := enabledRe.FindStringSubmatch(row); em != nil {
+			enabled = em[1] == "on"
+		}
+		out = append(out, ShortNumber{PBXID: id, Name: strings.TrimSpace(html.UnescapeString(cells[0][1])), Code: code, Enabled: enabled})
+	}
+	return out
+}
+
+// latin1ToUTF8: ogni byte ISO-8859-1 corrisponde al code point omonimo.
+func latin1ToUTF8(s string) string {
+	r := make([]rune, len(s))
+	for i := 0; i < len(s); i++ {
+		r[i] = rune(s[i])
+	}
+	return string(r)
 }

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Q}}{{.Q}} — {{end}}Rubrica</title>
+<link rel="stylesheet" href="/static/stile.css">
+<script src="/static/tastiera.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Rubrica del Comune</h1>
+  <form method="post" action="/logout" class="esci">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Esci</button>
+  </form>
+</header>
+<main>
+  <form method="get" action="/cerca" role="search" class="cerca">
+    <label for="q">Cerca una persona o un ufficio</label>
+    <div class="riga">
+      <input id="q" name="q" type="search" autocomplete="off" value="{{.Q}}"{{if .Autofocus}} autofocus{{end}}>
+      <button type="submit">Cerca</button>
+    </div>
+  </form>
+
+  {{if .Errore}}<p id="esito" tabindex="-1" role="alert" class="errore">Ricerca non disponibile, riprova tra poco.</p>{{end}}
+
+  {{if .Esito}}
+  <h2 id="esito" tabindex="-1">{{.Esito}}</h2>
+
+  {{if .Uffici}}
+  <section>
+    <h3>Uffici</h3>
+    {{range .Uffici}}
+    <h4>{{leggibile .Nome}}, numero <span class="num"><span aria-hidden="true">{{.Numero}}</span><span class="sr">{{cifre .Numero}}</span></span></h4>
+    {{end}}
+  </section>
+  {{end}}
+
+  {{if .Persone}}
+  <section>
+    <h3>Persone</h3>
+    {{range .Persone}}
+    <div class="persona">
+      <h4>{{leggibile .Nome}}{{if .Interno}}, interno <span class="num"><span aria-hidden="true">{{.Interno}}</span><span class="sr">{{cifre .Interno}}</span></span>{{end}}{{if .Breve}}, numero breve <span class="num"><span aria-hidden="true">{{.Breve}}</span><span class="sr">{{cifre .Breve}}</span></span>{{end}}</h4>
+      {{if .Reparto}}<p class="reparto">{{leggibile .Reparto}}</p>{{end}}
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+
+  {{if .Altri}}
+  <section>
+    <h3>Altri numeri</h3>
+    {{range .Altri}}
+    <h4>{{leggibile .Nome}}, numero breve <span class="num"><span aria-hidden="true">{{.Breve}}</span><span class="sr">{{cifre .Breve}}</span></span></h4>
+    {{end}}
+  </section>
+  {{end}}
+  {{end}}
+</main>
+</body>
+</html>

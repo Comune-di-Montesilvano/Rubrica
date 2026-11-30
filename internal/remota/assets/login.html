@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accesso — Rubrica</title>
+<link rel="stylesheet" href="/static/stile.css">
+</head>
+<body>
+<main>
+  <h1>Rubrica del Comune</h1>
+  <form method="post" action="/login" class="login">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .Errore}}<p id="errore" role="alert" class="errore">{{.Errore}}</p>{{end}}
+    <label for="pw">Password</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password"{{if .Errore}} aria-invalid="true" aria-describedby="errore"{{end}} autofocus required>
+    <button type="submit">Entra</button>
+  </form>
+</main>
+</body>
+</html>
