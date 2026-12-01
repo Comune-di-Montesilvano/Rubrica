@@ -65,3 +65,17 @@ func TestLoadConfigPasswordAccentata(t *testing.T) {
 		t.Fatal("15 caratteri accettati")
 	}
 }
+
+func TestLoadConfigCookieSecure(t *testing.T) {
+	cfg, _ := LoadConfig(envFrom(validEnv()))
+	if cfg.InsecureCookie {
+		t.Fatal("cookie non Secure di default")
+	}
+	for val, want := range map[string]bool{"false": true, "FALSE": true, " false ": true, "true": false, "no": false, "": false} {
+		e := validEnv()
+		e["REMOTA_COOKIE_SECURE"] = val
+		if cfg, _ := LoadConfig(envFrom(e)); cfg.InsecureCookie != want {
+			t.Errorf("REMOTA_COOKIE_SECURE=%q: InsecureCookie=%v", val, cfg.InsecureCookie)
+		}
+	}
+}

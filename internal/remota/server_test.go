@@ -483,3 +483,25 @@ func TestCercaNumeriBrevi(t *testing.T) {
 		t.Error("parola cellulare o voce senza codice presenti")
 	}
 }
+
+func TestCookieSecure(t *testing.T) {
+	for _, insecure := range []bool{false, true} {
+		cfg := Config{Port: "8090", RubricaURL: "http://x", Password: testPassword, SessionSecret: strings.Repeat("k", 32), InsecureCookie: insecure}
+		h := NewServer(cfg, &fakeCercatore{}, NewLimiter(newFakeClock().now)).Handler()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/login", nil))
+		c := sessionCookie(rec)
+		if c == nil || c.Secure == insecure || !c.HttpOnly {
+			t.Errorf("InsecureCookie=%v: cookie %+v", insecure, c)
+		}
+	}
+}
+
+func TestLoginSenzaCookieSpiegaHTTPS(t *testing.T) {
+	e := newTestEnv(t, false)
+	_, tok := e.loginForm(t)
+	rec := e.postLogin(nil, tok, testPassword, "9.9.9.9:1234", "")
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "HTTPS") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
