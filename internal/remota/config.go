@@ -8,6 +8,7 @@ package remota
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -27,7 +28,15 @@ type Config struct {
 	// InsecureCookie: cookie di sessione senza Secure, per provare in LAN su
 	// HTTP (REMOTA_COOKIE_SECURE=false). Mai su internet.
 	InsecureCookie bool
+	// BasePath: prefisso con cui il reverse proxy pubblica la remota (es.
+	// "/ext"), "" se alla radice. Il proxy lo toglie prima di inoltrare: le
+	// rotte restano senza prefisso, gli URL nelle pagine e nei redirect lo hanno.
+	BasePath string
 }
+
+// basePathRe: solo segmenti di lettere, cifre, "-" e "_" (finisce in HTML e
+// header Location: niente query, spazi, "//" o "..").
+var basePathRe = regexp.MustCompile(`^(/[A-Za-z0-9_-]+)*$`)
 
 // LoadConfig legge e valida la configurazione; un errore significa che il
 // processo non deve partire.
@@ -41,10 +50,17 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		// solo un "false" esplicito toglie Secure: qualunque altro valore lo tiene
 		InsecureCookie: strings.EqualFold(strings.TrimSpace(getenv("REMOTA_COOKIE_SECURE")), "false"),
 	}
+	cfg.BasePath = strings.TrimRight(strings.TrimSpace(getenv("REMOTA_BASE_PATH")), "/")
+	if cfg.BasePath != "" && !strings.HasPrefix(cfg.BasePath, "/") {
+		cfg.BasePath = "/" + cfg.BasePath
+	}
 	if cfg.Port == "" {
 		cfg.Port = "8090"
 	}
 	var errs []error
+	if !basePathRe.MatchString(cfg.BasePath) {
+		errs = append(errs, errors.New(`REMOTA_BASE_PATH non valido: solo "/segmento" con lettere, cifre, "-" e "_" (es. /ext)`))
+	}
 	if cfg.RubricaURL == "" {
 		errs = append(errs, errors.New("REMOTA_RUBRICA_URL obbligatoria"))
 	}

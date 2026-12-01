@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <title>{{if .Q}}{{.Q}} — {{end}}Rubrica</title>
-<link rel="stylesheet" href="/static/stile.css">
-<script src="/static/tastiera.js" defer></script>
+<link rel="stylesheet" href="{{url "/static/stile.css"}}">
+<script src="{{url "/static/tastiera.js"}}" defer></script>
 </head>
 <body>
 <header>
   <h1>Rubrica del Comune</h1>
-  <form method="post" action="/logout" class="esci">
+  <form method="post" action="{{url "/logout"}}" class="esci">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit">Esci</button>
   </form>
 </header>
 <main>
-  <form method="get" action="/cerca" role="search" class="cerca">
+  <form method="get" action="{{url "/cerca"}}" role="search" class="cerca">
     <label for="q">Cerca una persona o un ufficio</label>
     <div class="riga">
       <input id="q" name="q" type="search" autocomplete="off" value="{{.Q}}"{{if .Autofocus}} autofocus{{end}}>

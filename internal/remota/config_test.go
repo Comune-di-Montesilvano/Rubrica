@@ -79,3 +79,21 @@ func TestLoadConfigCookieSecure(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfigBasePath(t *testing.T) {
+	for val, want := range map[string]string{"": "", "/": "", "/ext": "/ext", "ext": "/ext", " /ext/ ": "/ext", "/a/b-c_1/": "/a/b-c_1"} {
+		e := validEnv()
+		e["REMOTA_BASE_PATH"] = val
+		cfg, err := LoadConfig(envFrom(e))
+		if err != nil || cfg.BasePath != want {
+			t.Errorf("REMOTA_BASE_PATH=%q: %q err %v, atteso %q", val, cfg.BasePath, err, want)
+		}
+	}
+	for _, bad := range []string{"/ext?x=1", "/e xt", "//evil.example", "/ext\"><script>", "/../x"} {
+		e := validEnv()
+		e["REMOTA_BASE_PATH"] = bad
+		if _, err := LoadConfig(envFrom(e)); err == nil || !strings.Contains(err.Error(), "REMOTA_BASE_PATH") {
+			t.Errorf("REMOTA_BASE_PATH=%q accettato", bad)
+		}
+	}
+}
