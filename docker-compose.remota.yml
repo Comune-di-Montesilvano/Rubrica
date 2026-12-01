@@ -2,6 +2,7 @@
 # reverse proxy che termina HTTPS). Stack separato da docker-compose.yml:
 # interroga Rubrica in LAN via REMOTA_RUBRICA_URL. Niente env_file (vedi
 # CLAUDE.md, vincoli Portainer): ogni variabile è listata qui come ${VAR}.
+# Variabili e valori: .env.remota.example (in locale --env-file .env.remota).
 services:
   rubrica-remota:
     image: ghcr.io/comune-di-montesilvano/rubrica-remota:latest
