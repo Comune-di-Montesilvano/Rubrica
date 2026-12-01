@@ -54,6 +54,9 @@ func main() {
 	}()
 
 	log.Printf("[remota] versione %s in ascolto su :%s, rubrica %s", AppVersion, cfg.Port, cfg.RubricaURL)
+	if cfg.InsecureCookie {
+		log.Printf("[remota] ATTENZIONE: REMOTA_COOKIE_SECURE=false, cookie di sessione anche su HTTP: solo per prove in LAN, mai su internet")
+	}
 	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("[remota] server: %v", err)
 	}

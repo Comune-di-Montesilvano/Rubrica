@@ -51,7 +51,7 @@ func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
 	store.Options = &sessions.Options{
 		Path:     "/",
 		MaxAge:   int(sessionAge / time.Second),
-		Secure:   true,
+		Secure:   !cfg.InsecureCookie,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	}
@@ -201,6 +201,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if d := s.lim.Blocked(ip); d > 0 {
 		s.renderLogin(w, r, sess, http.StatusTooManyRequests, loginData{Errore: "Troppi tentativi, riprova tra " + minuti(d) + ".", Fermato: true})
+		return
+	}
+	if _, err := r.Cookie(cookieName); err != nil {
+		// il browser ha scartato il cookie Secure: pagina aperta in HTTP
+		log.Printf("[remota] login senza cookie di sessione ip=%s: pagina aperta in HTTP? (REMOTA_COOKIE_SECURE)", ip)
+		http.Error(w, "Il browser non ha accettato il cookie di sessione: apri la pagina in HTTPS.", http.StatusForbidden)
 		return
 	}
 	if !validCSRF(sess, r) {

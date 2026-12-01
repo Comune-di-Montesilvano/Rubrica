@@ -24,6 +24,9 @@ type Config struct {
 	Password      string
 	SessionSecret string
 	TrustProxy    bool // usa X-Forwarded-For per l'IP del client (solo dietro reverse proxy)
+	// InsecureCookie: cookie di sessione senza Secure, per provare in LAN su
+	// HTTP (REMOTA_COOKIE_SECURE=false). Mai su internet.
+	InsecureCookie bool
 }
 
 // LoadConfig legge e valida la configurazione; un errore significa che il
@@ -35,6 +38,8 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		Password:      getenv("REMOTA_PASSWORD"),
 		SessionSecret: getenv("REMOTA_SESSION_SECRET"),
 		TrustProxy:    strings.EqualFold(strings.TrimSpace(getenv("REMOTA_TRUST_PROXY")), "true"),
+		// solo un "false" esplicito toglie Secure: qualunque altro valore lo tiene
+		InsecureCookie: strings.EqualFold(strings.TrimSpace(getenv("REMOTA_COOKIE_SECURE")), "false"),
 	}
 	if cfg.Port == "" {
 		cfg.Port = "8090"
