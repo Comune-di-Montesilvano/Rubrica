@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <title>Accesso — Rubrica</title>
-<link rel="stylesheet" href="/static/stile.css">
+<link rel="stylesheet" href="{{url "/static/stile.css"}}">
 </head>
 <body>
 <main>
   <h1>Rubrica del Comune</h1>
-  <form method="post" action="/login" class="login">
+  <form method="post" action="{{url "/login"}}" class="login">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if .Errore}}<p id="errore" role="alert" class="errore">{{.Errore}}</p>{{end}}
     <label for="pw">Password</label>

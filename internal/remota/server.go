@@ -48,8 +48,12 @@ func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
 	hashKey := sha256.Sum256([]byte(cfg.SessionSecret + "|auth"))
 	blockKey := sha256.Sum256([]byte(cfg.SessionSecret + "|enc"))
 	store := sessions.NewCookieStore(hashKey[:], blockKey[:])
+	cookiePath := cfg.BasePath // "/ext" vale per /ext e /ext/...
+	if cookiePath == "" {
+		cookiePath = "/"
+	}
 	store.Options = &sessions.Options{
-		Path:     "/",
+		Path:     cookiePath,
 		MaxAge:   int(sessionAge / time.Second),
 		Secure:   !cfg.InsecureCookie,
 		HttpOnly: true,
@@ -58,7 +62,7 @@ func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
 	// NewCookieStore imposta i codec a 30 giorni: va riallineato, altrimenti
 	// un cookie copiato resterebbe decodificabile oltre la durata di sessione.
 	store.MaxAge(int(sessionAge / time.Second))
-	tmpl := template.Must(template.New("").Funcs(template.FuncMap{"cifre": cifre, "leggibile": leggibile}).ParseFS(assets, "assets/*.html"))
+	tmpl := template.Must(template.New("").Funcs(template.FuncMap{"cifre": cifre, "leggibile": leggibile, "url": func(p string) string { return cfg.BasePath + p }}).ParseFS(assets, "assets/*.html"))
 	return &Server{
 		cfg: cfg, cerca: c, lim: l, store: store, tmpl: tmpl,
 		pwSum: sha256.Sum256([]byte(cfg.Password)),
@@ -197,7 +201,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, sess *sessi
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if s.authenticated(sess) {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, s.cfg.BasePath+"/", http.StatusSeeOther)
 		return
 	}
 	s.renderLogin(w, r, sess, http.StatusOK, loginData{})
@@ -238,7 +242,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Errore interno", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, s.cfg.BasePath+"/", http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +254,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	sess.Options.MaxAge = -1
 	sess.Values = map[any]any{}
 	sess.Save(r, w)
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	http.Redirect(w, r, s.cfg.BasePath+"/login", http.StatusSeeOther)
 }
 
 type paginaData struct {
@@ -265,7 +269,7 @@ type paginaData struct {
 func (s *Server) handleCerca(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if !s.authenticated(sess) {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		http.Redirect(w, r, s.cfg.BasePath+"/login", http.StatusSeeOther)
 		return
 	}
 	data := paginaData{CSRF: csrfToken(sess), Q: strings.TrimSpace(r.URL.Query().Get("q"))}

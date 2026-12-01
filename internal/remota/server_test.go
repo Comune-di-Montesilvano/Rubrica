@@ -525,3 +525,51 @@ func TestNonIndicizzabile(t *testing.T) {
 		t.Errorf("robots.txt: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 	}
 }
+
+// Dietro un proxy che pubblica la remota sotto /ext e toglie il prefisso:
+// le rotte restano senza prefisso, ogni URL generato lo ha.
+func TestBasePath(t *testing.T) {
+	e := &testEnv{clock: newFakeClock(), fake: &fakeCercatore{}}
+	e.lim = NewLimiter(e.clock.now)
+	cfg := Config{Port: "8090", RubricaURL: "http://x", Password: testPassword, SessionSecret: strings.Repeat("k", 32), BasePath: "/ext"}
+	s := NewServer(cfg, e.fake, e.lim)
+	s.Sleep = func(time.Duration) {}
+	s.Now = e.clock.now
+	e.h = s.Handler()
+
+	rec := e.do(httptest.NewRequest("GET", "/", nil), nil)
+	if loc := rec.Header().Get("Location"); loc != "/ext/login" {
+		t.Errorf("redirect senza sessione: %q", loc)
+	}
+	rec = e.do(httptest.NewRequest("GET", "/login", nil), nil)
+	body := rec.Body.String()
+	for _, want := range []string{`href="/ext/static/stile.css"`, `action="/ext/login"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("login: manca %s", want)
+		}
+	}
+	if c := sessionCookie(rec); c == nil || c.Path != "/ext" {
+		t.Errorf("cookie: %+v", c)
+	}
+	ck, tok := e.loginForm(t)
+	rec = e.postLogin(ck, tok, testPassword, "9.9.9.9:1234", "")
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || loc != "/ext/" {
+		t.Fatalf("login: %d %q", rec.Code, loc)
+	}
+	c := sessionCookie(rec)
+	body = e.cerca(t, c, "ro")
+	for _, want := range []string{`href="/ext/static/stile.css"`, `src="/ext/static/tastiera.js"`, `action="/ext/logout"`, `action="/ext/cerca"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("pagina: manca %s", want)
+		}
+	}
+	if strings.Contains(body, `="/static`) || strings.Contains(body, `="/cerca"`) {
+		t.Error("URL senza prefisso nella pagina")
+	}
+	form := url.Values{"csrf": {csrfRe.FindStringSubmatch(body)[1]}}
+	req := httptest.NewRequest("POST", "/logout", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if loc := e.do(req, c).Header().Get("Location"); loc != "/ext/login" {
+		t.Errorf("logout: %q", loc)
+	}
+}
