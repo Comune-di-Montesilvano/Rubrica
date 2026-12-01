@@ -505,3 +505,23 @@ func TestLoginSenzaCookieSpiegaHTTPS(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestNonIndicizzabile(t *testing.T) {
+	e := newTestEnv(t, false)
+	c := e.login(t)
+	for _, p := range []string{"/login", "/cerca?q=ro", "/static/stile.css", "/robots.txt", "/inesistente"} {
+		if got := e.do(httptest.NewRequest("GET", p, nil), c).Header().Get("X-Robots-Tag"); got != "noindex, nofollow, noarchive" {
+			t.Errorf("%s X-Robots-Tag = %q", p, got)
+		}
+	}
+	for p, ck := range map[string]*http.Cookie{"/login": nil, "/cerca?q=ro": c} {
+		if body := e.do(httptest.NewRequest("GET", p, nil), ck).Body.String(); !strings.Contains(body, `<meta name="robots" content="noindex, nofollow, noarchive">`) {
+			t.Errorf("%s: manca meta robots", p)
+		}
+	}
+	// robots.txt senza login
+	rec := e.do(httptest.NewRequest("GET", "/robots.txt", nil), nil)
+	if rec.Code != 200 || rec.Body.String() != "User-agent: *\nDisallow: /\n" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("robots.txt: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+	}
+}
