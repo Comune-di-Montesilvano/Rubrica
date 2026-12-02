@@ -201,7 +201,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, sess *sessi
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if s.authenticated(sess) {
-		http.Redirect(w, r, s.cfg.BasePath+"/", http.StatusSeeOther)
+		seeOther(w, "./")
 		return
 	}
 	s.renderLogin(w, r, sess, http.StatusOK, loginData{})
@@ -242,7 +242,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Errore interno", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, s.cfg.BasePath+"/", http.StatusSeeOther)
+	seeOther(w, "./")
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -254,7 +254,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	sess.Options.MaxAge = -1
 	sess.Values = map[any]any{}
 	sess.Save(r, w)
-	http.Redirect(w, r, s.cfg.BasePath+"/login", http.StatusSeeOther)
+	seeOther(w, "login")
 }
 
 type paginaData struct {
@@ -269,7 +269,7 @@ type paginaData struct {
 func (s *Server) handleCerca(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if !s.authenticated(sess) {
-		http.Redirect(w, r, s.cfg.BasePath+"/login", http.StatusSeeOther)
+		seeOther(w, "login")
 		return
 	}
 	data := paginaData{CSRF: csrfToken(sess), Q: strings.TrimSpace(r.URL.Query().Get("q"))}
@@ -367,4 +367,14 @@ func minuti(d time.Duration) string {
 		return "1 minuto"
 	}
 	return strconv.Itoa(m) + " minuti"
+}
+
+// seeOther manda un redirect 303 RELATIVO ("./", "login"): tutte le rotte sono
+// al primo livello, quindi il browser lo risolve sotto qualunque prefisso del
+// proxy. Niente BasePath qui: nginx con proxy_redirect riscrive già un Location
+// che inizia con "/" aggiungendo il prefisso (→ /ext/ext/login). Non si usa
+// http.Redirect perché trasforma un percorso relativo in assoluto.
+func seeOther(w http.ResponseWriter, target string) {
+	w.Header().Set("Location", target)
+	w.WriteHeader(http.StatusSeeOther)
 }
