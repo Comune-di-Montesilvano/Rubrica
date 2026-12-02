@@ -93,7 +93,7 @@ func (e *testEnv) login(t *testing.T) *http.Cookie {
 	t.Helper()
 	c, tok := e.loginForm(t)
 	rec := e.postLogin(c, tok, testPassword, "9.9.9.9:1234", "")
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "./" {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
 	return sessionCookie(rec)
@@ -111,7 +111,7 @@ func TestRedirectSenzaSessione(t *testing.T) {
 	e := newTestEnv(t, false)
 	for _, p := range []string{"/", "/cerca?q=ro"} {
 		rec := e.do(httptest.NewRequest("GET", p, nil), nil)
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "login" {
 			t.Errorf("%s: %d %q", p, rec.Code, rec.Header().Get("Location"))
 		}
 	}
@@ -392,7 +392,7 @@ func TestLogout(t *testing.T) {
 	req := httptest.NewRequest("POST", "/logout", strings.NewReader("csrf="+url.QueryEscape(m[1])))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := e.do(req, c)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "login" {
 		t.Fatalf("logout: %d", rec.Code)
 	}
 	if out := sessionCookie(rec); out == nil || out.MaxAge >= 0 {
@@ -527,7 +527,9 @@ func TestNonIndicizzabile(t *testing.T) {
 }
 
 // Dietro un proxy che pubblica la remota sotto /ext e toglie il prefisso:
-// le rotte restano senza prefisso, ogni URL generato lo ha.
+// le rotte restano senza prefisso, ogni URL generato lo ha. I redirect sono
+// relativi ("./", "login"): nginx con proxy_redirect aggiunge già il prefisso
+// a un Location che inizia con "/" (era /ext/ext/login → 404 dopo il login).
 func TestBasePath(t *testing.T) {
 	e := &testEnv{clock: newFakeClock(), fake: &fakeCercatore{}}
 	e.lim = NewLimiter(e.clock.now)
@@ -538,7 +540,7 @@ func TestBasePath(t *testing.T) {
 	e.h = s.Handler()
 
 	rec := e.do(httptest.NewRequest("GET", "/", nil), nil)
-	if loc := rec.Header().Get("Location"); loc != "/ext/login" {
+	if loc := rec.Header().Get("Location"); loc != "login" {
 		t.Errorf("redirect senza sessione: %q", loc)
 	}
 	rec = e.do(httptest.NewRequest("GET", "/login", nil), nil)
@@ -553,7 +555,7 @@ func TestBasePath(t *testing.T) {
 	}
 	ck, tok := e.loginForm(t)
 	rec = e.postLogin(ck, tok, testPassword, "9.9.9.9:1234", "")
-	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || loc != "/ext/" {
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || loc != "./" {
 		t.Fatalf("login: %d %q", rec.Code, loc)
 	}
 	c := sessionCookie(rec)
@@ -569,7 +571,7 @@ func TestBasePath(t *testing.T) {
 	form := url.Values{"csrf": {csrfRe.FindStringSubmatch(body)[1]}}
 	req := httptest.NewRequest("POST", "/logout", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if loc := e.do(req, c).Header().Get("Location"); loc != "/ext/login" {
+	if loc := e.do(req, c).Header().Get("Location"); loc != "login" {
 		t.Errorf("logout: %q", loc)
 	}
 }
