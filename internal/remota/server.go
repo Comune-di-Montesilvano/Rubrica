@@ -186,6 +186,9 @@ type loginData struct {
 	Fermato bool
 }
 
+// renderLogin risponde sempre con lo status passato, ma gli errori del login
+// usano 200: il reverse proxy di produzione sostituisce i 4xx con una sua
+// pagina di cortesia, che nasconde l'avviso (role="alert") allo screen reader.
 func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, sess *sessions.Session, status int, data loginData) {
 	data.CSRF = csrfToken(sess)
 	if err := sess.Save(r, w); err != nil {
@@ -211,24 +214,24 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
 	sess := s.session(r)
 	if d := s.lim.Blocked(ip); d > 0 {
-		s.renderLogin(w, r, sess, http.StatusTooManyRequests, loginData{Errore: "Troppi tentativi, riprova tra " + minuti(d) + ".", Fermato: true})
+		s.renderLogin(w, r, sess, http.StatusOK, loginData{Errore: "Troppi tentativi, riprova tra " + minuti(d) + ".", Fermato: true})
 		return
 	}
 	if _, err := r.Cookie(cookieName); err != nil {
 		// il browser ha scartato il cookie Secure: pagina aperta in HTTP
 		log.Printf("[remota] login senza cookie di sessione ip=%s: pagina aperta in HTTP? (REMOTA_COOKIE_SECURE)", ip)
-		http.Error(w, "Il browser non ha accettato il cookie di sessione: apri la pagina in HTTPS.", http.StatusForbidden)
+		s.renderLogin(w, r, sess, http.StatusOK, loginData{Errore: "Il browser non ha accettato il cookie di sessione: apri la pagina in HTTPS."})
 		return
 	}
 	if !validCSRF(sess, r) {
-		http.Error(w, "Richiesta non valida, ricarica la pagina.", http.StatusForbidden)
+		s.renderLogin(w, r, sess, http.StatusOK, loginData{Errore: "Sessione scaduta, inserisci di nuovo la password."})
 		return
 	}
 	sum := sha256.Sum256([]byte(r.PostFormValue("password")))
 	if subtle.ConstantTimeCompare(sum[:], s.pwSum[:]) != 1 {
 		s.Sleep(s.lim.Fail(ip))
 		log.Printf("[remota] login fallito ip=%s", ip)
-		s.renderLogin(w, r, sess, http.StatusUnauthorized, loginData{Errore: "Password non corretta."})
+		s.renderLogin(w, r, sess, http.StatusOK, loginData{Errore: "Password non corretta."})
 		return
 	}
 	s.lim.Success(ip)
@@ -248,7 +251,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	sess := s.session(r)
 	if !validCSRF(sess, r) {
-		http.Error(w, "Richiesta non valida, ricarica la pagina.", http.StatusForbidden)
+		// token scaduto: si torna alla pagina, che ne ha uno valido
+		seeOther(w, "./")
 		return
 	}
 	sess.Options.MaxAge = -1
