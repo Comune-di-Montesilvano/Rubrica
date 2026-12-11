@@ -148,7 +148,7 @@ func TestLoginPasswordErrata(t *testing.T) {
 	c, tok := e.loginForm(t)
 	rec := e.postLogin(c, tok, "sbagliata", "1.1.1.1:5", "")
 	body := rec.Body.String()
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(body, "Password non corretta.") || !strings.Contains(body, `role="alert"`) {
+	if rec.Code != 200 || !strings.Contains(body, "Password non corretta.") || !strings.Contains(body, `role="alert"`) {
 		t.Fatalf("%d %s", rec.Code, body)
 	}
 	if len(e.sleeps) != 1 || e.sleeps[0] != time.Second {
@@ -167,12 +167,13 @@ func TestLoginCSRF(t *testing.T) {
 	e := newTestEnv(t, false)
 	c, _ := e.loginForm(t)
 	for _, tok := range []string{"", "token-falso"} {
-		if rec := e.postLogin(c, tok, testPassword, "1.1.1.1:5", ""); rec.Code != http.StatusForbidden {
-			t.Errorf("csrf %q: %d", tok, rec.Code)
+		rec := e.postLogin(c, tok, testPassword, "1.1.1.1:5", "")
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Sessione scaduta") || !strings.Contains(rec.Body.String(), `role="alert"`) || sessionCookie(rec) == nil {
+			t.Errorf("csrf %q: %d %s", tok, rec.Code, rec.Body)
 		}
 	}
 	// nessun cookie di sessione: niente token da confrontare
-	if rec := e.postLogin(nil, "qualsiasi", testPassword, "1.1.1.1:5", ""); rec.Code != http.StatusForbidden {
+	if rec := e.postLogin(nil, "qualsiasi", testPassword, "1.1.1.1:5", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "HTTPS") {
 		t.Errorf("senza cookie: %d", rec.Code)
 	}
 	if len(e.sleeps) != 0 {
@@ -185,7 +186,7 @@ func TestLoginBloccato(t *testing.T) {
 	e.failLogins(t, 10, "1.1.1.1:5", "")
 	c, tok := e.loginForm(t)
 	rec := e.postLogin(c, tok, testPassword, "1.1.1.1:6", "")
-	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "Troppi tentativi, riprova tra 15 minuti.") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Troppi tentativi, riprova tra 15 minuti.") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	e.clock.add(14*time.Minute + 30*time.Second)
@@ -202,7 +203,7 @@ func TestXForwardedForIgnorato(t *testing.T) {
 		e.postLogin(c, tok, "sbagliata", "1.1.1.1:5", fmt.Sprintf("8.8.8.%d", i))
 	}
 	c, tok := e.loginForm(t)
-	if rec := e.postLogin(c, tok, testPassword, "1.1.1.1:5", "7.7.7.7"); rec.Code != http.StatusTooManyRequests {
+	if rec := e.postLogin(c, tok, testPassword, "1.1.1.1:5", "7.7.7.7"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Troppi tentativi") {
 		t.Fatalf("XFF non fidato usato: %d", rec.Code)
 	}
 }
@@ -215,7 +216,7 @@ func TestXForwardedForFidato(t *testing.T) {
 		t.Fatalf("IP diverso bloccato: %d", rec.Code)
 	}
 	c, tok = e.loginForm(t)
-	if rec := e.postLogin(c, tok, testPassword, "10.0.0.1:5", "1.1.1.1"); rec.Code != http.StatusTooManyRequests {
+	if rec := e.postLogin(c, tok, testPassword, "10.0.0.1:5", "1.1.1.1"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Troppi tentativi") {
 		t.Fatalf("IP bloccato (ultimo hop XFF) non bloccato: %d", rec.Code)
 	}
 }
@@ -250,8 +251,8 @@ func TestCercaRender(t *testing.T) {
 	for _, want := range []string{
 		`id="esito"`, "2 risultati per «ro»", `value="ro"`,
 		// nome e numero subito, nello stesso titolo (tasto H dello screen reader)
-		`<h4>Ufficio Tributi, numero <span class="num"><span aria-hidden="true">600</span><span class="sr">6 0 0</span></span></h4>`,
-		`<h4>Mario &lt;b&gt;Rossi&lt;/b&gt;, interno <span class="num"><span aria-hidden="true">700, 701</span><span class="sr">7 0 0, 7 0 1</span></span></h4>`,
+		`<h4><span role="text">Ufficio Tributi, numero <span class="num"><span aria-hidden="true">600</span><span class="sr">6 0 0</span></span></span></h4>`,
+		`<h4><span role="text">Mario &lt;b&gt;Rossi&lt;/b&gt;, interno <span class="num"><span aria-hidden="true">700, 701</span><span class="sr">7 0 0, 7 0 1</span></span></span></h4>`,
 		// reparto per ultimo, dopo il titolo
 		`<p class="reparto">Tributi &amp; Co</p>`,
 	} {
@@ -308,7 +309,7 @@ func TestCercaMaiuscoleLeggibili(t *testing.T) {
 		Persone: []Persona{{Nome: "ALFREDO CAPOGROSSO", Reparto: "POLIZIA LOCALE", Interno: "590"}},
 	}
 	body := e.cerca(t, e.login(t), "al")
-	for _, want := range []string{"<h4>Ufficio Protocollo, numero", "<h4>Alfredo Capogrosso, interno", `<p class="reparto">Polizia Locale</p>`} {
+	for _, want := range []string{"<h4><span role=\"text\">Ufficio Protocollo, numero", "<h4><span role=\"text\">Alfredo Capogrosso, interno", `<p class="reparto">Polizia Locale</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("manca %q", want)
 		}
@@ -386,7 +387,7 @@ func TestLogout(t *testing.T) {
 	}
 	bad := httptest.NewRequest("POST", "/logout", strings.NewReader("csrf=x"))
 	bad.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if rec := e.do(bad, c); rec.Code != http.StatusForbidden {
+	if rec := e.do(bad, c); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "./" || sessionCookie(rec) != nil {
 		t.Fatalf("logout con csrf errato: %d", rec.Code)
 	}
 	req := httptest.NewRequest("POST", "/logout", strings.NewReader("csrf="+url.QueryEscape(m[1])))
@@ -416,7 +417,7 @@ func TestXForwardedForNonIP(t *testing.T) {
 		e.postLogin(c, tok, "sbagliata", "10.0.0.1:5", fmt.Sprintf("spazzatura-%d", i))
 	}
 	c, tok := e.loginForm(t)
-	if rec := e.postLogin(c, tok, testPassword, "10.0.0.1:5", "altra-spazzatura"); rec.Code != http.StatusTooManyRequests {
+	if rec := e.postLogin(c, tok, testPassword, "10.0.0.1:5", "altra-spazzatura"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Troppi tentativi") {
 		t.Fatalf("XFF non IP usato come chiave: %d", rec.Code)
 	}
 	e.lim.mu.Lock()
@@ -467,9 +468,9 @@ func TestCercaNumeriBrevi(t *testing.T) {
 	}
 	body := e.cerca(t, e.login(t), "ve")
 	for _, want := range []string{
-		`<h4>Gianni Damico, interno <span class="num"><span aria-hidden="true">820</span><span class="sr">8 2 0</span></span>, numero breve <span class="num"><span aria-hidden="true">0820</span><span class="sr">0 8 2 0</span></span></h4>`,
-		`<h4>Luca Verdi, numero breve <span class="num"><span aria-hidden="true">0731</span><span class="sr">0 7 3 1</span></span></h4>`,
-		`<h4>Biblioteca Centrale, numero breve <span class="num"><span aria-hidden="true">7151</span><span class="sr">7 1 5 1</span></span></h4>`,
+		`<h4><span role="text">Gianni Damico, interno <span class="num"><span aria-hidden="true">820</span><span class="sr">8 2 0</span></span>, numero breve <span class="num"><span aria-hidden="true">0820</span><span class="sr">0 8 2 0</span></span></span></h4>`,
+		`<h4><span role="text">Luca Verdi, numero breve <span class="num"><span aria-hidden="true">0731</span><span class="sr">0 7 3 1</span></span></span></h4>`,
+		`<h4><span role="text">Biblioteca Centrale, numero breve <span class="num"><span aria-hidden="true">7151</span><span class="sr">7 1 5 1</span></span></span></h4>`,
 		"3 risultati per «ve»",
 	} {
 		if !strings.Contains(body, want) {
@@ -501,7 +502,7 @@ func TestLoginSenzaCookieSpiegaHTTPS(t *testing.T) {
 	e := newTestEnv(t, false)
 	_, tok := e.loginForm(t)
 	rec := e.postLogin(nil, tok, testPassword, "9.9.9.9:1234", "")
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "HTTPS") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "HTTPS") || !strings.Contains(rec.Body.String(), `role="alert"`) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
@@ -573,5 +574,21 @@ func TestBasePath(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if loc := e.do(req, c).Header().Get("Location"); loc != "login" {
 		t.Errorf("logout: %q", loc)
+	}
+}
+
+// Nessuna risposta 4xx visibile all'utente: il reverse proxy di produzione
+// sostituisce i 4xx con la sua pagina di cortesia, che nasconde l'avviso.
+func TestErroriLoginSenza4xx(t *testing.T) {
+	e := newTestEnv(t, false)
+	c, tok := e.loginForm(t)
+	for _, rec := range []*httptest.ResponseRecorder{
+		e.postLogin(c, tok, "sbagliata", "1.1.1.1:5", ""),
+		e.postLogin(c, "token-falso", testPassword, "1.1.1.1:5", ""),
+		e.postLogin(nil, tok, testPassword, "1.1.1.1:5", ""),
+	} {
+		if rec.Code >= 400 {
+			t.Errorf("status %d: %s", rec.Code, rec.Body)
+		}
 	}
 }
