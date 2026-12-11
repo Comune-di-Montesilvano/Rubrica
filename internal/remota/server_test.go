@@ -251,8 +251,8 @@ func TestCercaRender(t *testing.T) {
 	for _, want := range []string{
 		`id="esito"`, "2 risultati per «ro»", `value="ro"`,
 		// nome e numero subito, nello stesso titolo (tasto H dello screen reader)
-		`<h4>Ufficio Tributi, numero <span class="num"><span aria-hidden="true">600</span><span class="sr">6 0 0</span></span></h4>`,
-		`<h4>Mario &lt;b&gt;Rossi&lt;/b&gt;, interno <span class="num"><span aria-hidden="true">700, 701</span><span class="sr">7 0 0, 7 0 1</span></span></h4>`,
+		`<h4><span role="text">Ufficio Tributi, numero <span class="num"><span aria-hidden="true">600</span><span class="sr">6 0 0</span></span></span></h4>`,
+		`<h4><span role="text">Mario &lt;b&gt;Rossi&lt;/b&gt;, interno <span class="num"><span aria-hidden="true">700, 701</span><span class="sr">7 0 0, 7 0 1</span></span></span></h4>`,
 		// reparto per ultimo, dopo il titolo
 		`<p class="reparto">Tributi &amp; Co</p>`,
 	} {
@@ -309,7 +309,7 @@ func TestCercaMaiuscoleLeggibili(t *testing.T) {
 		Persone: []Persona{{Nome: "ALFREDO CAPOGROSSO", Reparto: "POLIZIA LOCALE", Interno: "590"}},
 	}
 	body := e.cerca(t, e.login(t), "al")
-	for _, want := range []string{"<h4>Ufficio Protocollo, numero", "<h4>Alfredo Capogrosso, interno", `<p class="reparto">Polizia Locale</p>`} {
+	for _, want := range []string{"<h4><span role=\"text\">Ufficio Protocollo, numero", "<h4><span role=\"text\">Alfredo Capogrosso, interno", `<p class="reparto">Polizia Locale</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("manca %q", want)
 		}
@@ -468,9 +468,9 @@ func TestCercaNumeriBrevi(t *testing.T) {
 	}
 	body := e.cerca(t, e.login(t), "ve")
 	for _, want := range []string{
-		`<h4>Gianni Damico, interno <span class="num"><span aria-hidden="true">820</span><span class="sr">8 2 0</span></span>, numero breve <span class="num"><span aria-hidden="true">0820</span><span class="sr">0 8 2 0</span></span></h4>`,
-		`<h4>Luca Verdi, numero breve <span class="num"><span aria-hidden="true">0731</span><span class="sr">0 7 3 1</span></span></h4>`,
-		`<h4>Biblioteca Centrale, numero breve <span class="num"><span aria-hidden="true">7151</span><span class="sr">7 1 5 1</span></span></h4>`,
+		`<h4><span role="text">Gianni Damico, interno <span class="num"><span aria-hidden="true">820</span><span class="sr">8 2 0</span></span>, numero breve <span class="num"><span aria-hidden="true">0820</span><span class="sr">0 8 2 0</span></span></span></h4>`,
+		`<h4><span role="text">Luca Verdi, numero breve <span class="num"><span aria-hidden="true">0731</span><span class="sr">0 7 3 1</span></span></span></h4>`,
+		`<h4><span role="text">Biblioteca Centrale, numero breve <span class="num"><span aria-hidden="true">7151</span><span class="sr">7 1 5 1</span></span></span></h4>`,
 		"3 risultati per «ve»",
 	} {
 		if !strings.Contains(body, want) {
