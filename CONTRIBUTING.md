@@ -37,4 +37,4 @@ Modifiche all'interfaccia o ai testi possono rompere i selettori degli e2e (`e2e
 
 ## Licenza
 
-Contribuendo accetti che il tuo codice sia distribuito con la licenza del progetto, [AGPL-3.0](LICENSE).
+Contribuendo accetti che il tuo codice sia distribuito con la licenza del progetto, [EUPL-1.2](LICENSE).

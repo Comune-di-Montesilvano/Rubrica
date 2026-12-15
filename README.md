@@ -95,4 +95,4 @@ go test ./...
 
 ## Licenza
 
-AGPL v3 — vedi [LICENSE](LICENSE).
+[European Union Public Licence v1.2 (EUPL-1.2)](LICENSE). Le versioni fino a v0.15.2 compresa sono state distribuite con licenza AGPL-3.0.
