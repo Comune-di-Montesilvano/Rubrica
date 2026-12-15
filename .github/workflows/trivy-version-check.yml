@@ -39,7 +39,7 @@ jobs:
         id: cmp
         env:
           COOLDOWN_DAYS: "30"
-          WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml
+          WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml .github/workflows/security-autofix.yml
         run: |
           set -euo pipefail
           pinned=$(grep -hoE '^\s+version: v[0-9]+\.[0-9]+\.[0-9]+' $WORKFLOWS | awk '{print $2}' | sort -u)
@@ -91,7 +91,7 @@ jobs:
           PINNED: ${{ steps.cmp.outputs.pinned }}
           LATEST: ${{ steps.cmp.outputs.latest }}
           PUBLISHED: ${{ steps.cmp.outputs.published }}
-          WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml
+          WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml .github/workflows/security-autofix.yml
         run: |
           set -euo pipefail
           branch="trivy-version/$LATEST"
@@ -113,7 +113,7 @@ jobs:
           bash scripts/ci/gh-commit.sh --repo "$REPO" --branch "$branch" --base "$(git rev-parse HEAD)" \
             --message "ci: Trivy $LATEST" "${allow[@]}"
           url=$(gh pr create -R "$REPO" --base main --head "$branch" --title "ci: Trivy $LATEST" --body "$(cat <<EOF
-          Aggiorna Trivy da **$PINNED** a **$LATEST** (pubblicata $PUBLISHED) nell'input \`version:\` degli step \`aquasecurity/trivy-action\` di \`release.yml\` e \`security.yml\`.
+          Aggiorna Trivy da **$PINNED** a **$LATEST** (pubblicata $PUBLISHED) nell'input \`version:\` di \`release.yml\`, \`security.yml\` e \`security-autofix.yml\`.
 
           Release notes: https://github.com/aquasecurity/trivy/releases/tag/$LATEST
 
