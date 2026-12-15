@@ -69,13 +69,13 @@ Login su `/login` con le credenziali LDAP (utente incluso in `ADMIN_USERS`). Sez
 
 ## Sviluppo
 
-Prerequisiti: Go 1.25+, Docker (build CGO — `go-sqlite3` richiede un compilatore C; su Windows senza gcc nativo, build/test in un container `golang:1.25-alpine`, vedi `CLAUDE.md`).
+Prerequisiti: Go nella versione del `FROM golang` del `Dockerfile`, Docker (build CGO — `go-sqlite3` richiede un compilatore C; su Windows senza gcc nativo, build/test in un container `golang`, vedi `CLAUDE.md`). Come contribuire: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 cp .env.example .env
 go run cmd/server/main.go
 
-CGO_ENABLED=1 go build -o ldavsync ./cmd/server
+CGO_ENABLED=1 go build -o rubrica ./cmd/server
 go test ./...
 ```
 
