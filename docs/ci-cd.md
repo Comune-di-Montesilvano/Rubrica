@@ -65,20 +65,20 @@ correggono solo ricompilando) sono cause b/c dello stesso rebuild, anche senza c
 `GITHUB_TOKEN` in sola lettura e senza approvazione PR; secret scanning + push protection;
 Dependabot alerts + security updates; private vulnerability reporting; CodeQL default setup
 `extended`; `sha_pinning_required`; solo squash, branch cancellati dopo il merge, auto-merge.
+GitHub App `comune-montesilvano-bot` installata (Contents, Pull requests, Workflows RW);
+secret `BOT_CLIENT_ID`/`BOT_PRIVATE_KEY` sia Actions sia Dependabot (chiave del 2026-10-21).
 
 ## Da completare
 
-1. **GitHub App del bot** installata su Rubrica + secret `BOT_CLIENT_ID`/`BOT_PRIVATE_KEY`
-   come secret Actions **e** Dependabot (senza: niente auto-merge Dependabot né PR Trivy).
-2. **Ruleset `main`** al posto della branch protection classica (dopo il merge di questa
+1. **Ruleset `main`** al posto della branch protection classica (dopo il merge di questa
    pipeline, quando i check esistono): PR obbligatoria, solo squash, thread risolti, merge
    queue (squash, ALLGREEN), required check `test`, `dependency-review`, `govulncheck`,
    `trivy-fs`, `trivy-image (rubrica)`, `trivy-image (rubrica-remota)`, regola code scanning
    CodeQL, nessun bypass. **Ruleset `release-tags`** su `refs/tags/v*` (bypass solo admin).
-3. **Action consentite**: da `all` all'elenco esplicito delle action di terze parti usate.
-4. `build-push` di `release.yml` con `egress-policy: block` dopo il primo run (elenco host
+2. **Action consentite**: da `all` all'elenco esplicito delle action di terze parti usate.
+3. `build-push` di `release.yml` con `egress-policy: block` dopo il primo run (elenco host
    dal log del post-step harden-runner).
-5. **E2E** (fake AD in Go + Playwright) nel job `e2e` di `release.yml`.
-6. **Autofix** delle vulnerabilità con versione corretta quando Dependabot non apre la PR
+4. **E2E** (fake AD in Go + Playwright) nel job `e2e` di `release.yml`.
+5. **Autofix** delle vulnerabilità con versione corretta quando Dependabot non apre la PR
    (govulncheck → `go get` del modulo alla versione corretta più bassa pubblicata da ≥48h).
-7. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
+6. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
