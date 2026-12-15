@@ -1,0 +1,86 @@
+name: Rimessa in coda PR verdi
+# Rete di sicurezza per l'auto-merge (da ComunicaPA #533/#538): GitHub a volte non accoda
+# nella merge queue una PR con auto-merge attivato prima che i check partissero (i bot lo
+# attivano subito dopo il push: dependabot-automerge.yml). Qui ogni PR aperta con auto-merge
+# attivo, check verdi, CLEAN e fuori coda viene accodata disattivando e riattivando
+# l'auto-merge (`gh pr merge N` da solo, con l'auto-merge gia' attivo, esce 0 senza accodare).
+# Selezione in scripts/ci/requeue-select.jq (testata in scripts/ci/test/gates.sh): al massimo
+# 1 uscita dalla coda per check falliti, PR senza auto-merge mai toccate.
+# Token GitHub App: un'accodata con GITHUB_TOKEN non farebbe partire merge_group. Nessun
+# checkout del codice della PR: gira su main (workflow_run/schedule) e legge metadati via API.
+on:
+  # Fine dei check di una PR: il momento in cui la PR diventa verde.
+  workflow_run:
+    workflows: [Test, Sicurezza]
+    types: [completed]
+  # Fallback se un evento si perde.
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: requeue-green-prs
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      # Solo il selettore, da main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Token GitHub App
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          # Accodare = merge: contents/pull-requests, workflows per le PR github-actions.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: Accoda le PR verdi in auto-merge
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP"
+          gh api graphql -f owner="${REPO%/*}" -f name="${REPO#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                pullRequests(states: OPEN, first: 100) {
+                  nodes {
+                    number headRefName mergeStateStatus
+                    autoMergeRequest { enabledAt }
+                    mergeQueueEntry { state }
+                    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+                    timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], first: 20) {
+                      nodes { ... on RemovedFromMergeQueueEvent { reason } }
+                    }
+                  }
+                }
+              }
+            }' --jq '.data.repository.pullRequests.nodes' > "$W/prs.json"
+          jq -f scripts/ci/requeue-select.jq "$W/prs.json" > "$W/actions.json"
+          echo "in coda: $(jq -r '.queued | join(", ")' "$W/actions.json"); da accodare: $(jq -r '.requeue | join(", ")' "$W/actions.json")"
+          for n in $(jq -r '.requeue[]' "$W/actions.json"); do
+            if gh pr merge "$n" -R "$REPO" --disable-auto && gh pr merge "$n" -R "$REPO" --auto; then
+              echo "::notice::#$n accodata nella merge queue (auto-merge attivo ma fuori coda)"
+            else
+              echo "::warning::#$n non accodata"
+            fi
+          done

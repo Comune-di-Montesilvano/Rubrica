@@ -1,0 +1,18 @@
+[
+  {"number": 1, "mergeStateStatus": "CLEAN", "autoMergeRequest": {"enabledAt": "x"}, "mergeQueueEntry": null,
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}, "timelineItems": {"nodes": []}},
+  {"number": 2, "mergeStateStatus": "CLEAN", "autoMergeRequest": {"enabledAt": "x"}, "mergeQueueEntry": {"state": "QUEUED"},
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}, "timelineItems": {"nodes": []}},
+  {"number": 3, "mergeStateStatus": "CLEAN", "autoMergeRequest": null, "mergeQueueEntry": null,
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}, "timelineItems": {"nodes": []}},
+  {"number": 4, "mergeStateStatus": "BLOCKED", "autoMergeRequest": {"enabledAt": "x"}, "mergeQueueEntry": null,
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}, "timelineItems": {"nodes": []}},
+  {"number": 5, "mergeStateStatus": "CLEAN", "autoMergeRequest": {"enabledAt": "x"}, "mergeQueueEntry": null,
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "PENDING"}}}]}, "timelineItems": {"nodes": []}},
+  {"number": 6, "mergeStateStatus": "CLEAN", "autoMergeRequest": {"enabledAt": "x"}, "mergeQueueEntry": null,
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
+   "timelineItems": {"nodes": [{"reason": "failed_checks"}, {"reason": "failed_checks"}]}},
+  {"number": 7, "mergeStateStatus": "CLEAN", "autoMergeRequest": {"enabledAt": "x"}, "mergeQueueEntry": null,
+   "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
+   "timelineItems": {"nodes": [{"reason": "failed_checks"}, {"reason": "manual"}]}}
+]

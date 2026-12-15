@@ -37,7 +37,7 @@ jobs:
       - name: Confronta versione fissata con ultima release
         id: cmp
         env:
-          COOLDOWN_DAYS: "3"
+          COOLDOWN_DAYS: "30"
           WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml
         run: |
           set -euo pipefail

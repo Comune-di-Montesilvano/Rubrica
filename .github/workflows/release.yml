@@ -187,12 +187,40 @@ jobs:
       # Issue "vulnerabilita' non risolvibile con un rebuild".
       issues: write
     steps:
-      # audit e non block fino al primo run: gli host di gcr.io (distroless) e del proxy Go
-      # non sono ancora noti. Dopo il primo run verde: elenco dal log DNS del post-step,
-      # poi egress-policy: block con allowed-endpoints (come setup e publish).
+      # Traffico in uscita limitato agli host elencati (anche dentro docker build). Elenco dal
+      # log DNS del post-step del primo rebuild (run 49501502494) piu' gli host gia' noti da
+      # ComunicaPA per le CDN Docker Hub e Alpine, il checksum DB Go e il blob store di gcr.io
+      # (con la cache di build calda non compaiono tutti in un solo run). Release fallita per
+      # "blocked" → host nel log del post-step: aggiungerlo qui se legittimo.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            release-assets.githubusercontent.com:443
+            objects.githubusercontent.com:443
+            *.githubapp.com:443
+            ghcr.io:443
+            pkg-containers.githubusercontent.com:443
+            registry-1.docker.io:443
+            auth.docker.io:443
+            production.cloudfront.docker.com:443
+            production.cloudflare.docker.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            gcr.io:443
+            storage.googleapis.com:443
+            mirror.gcr.io:443
+            proxy.golang.org:443
+            sum.golang.org:443
+            dl-cdn.alpinelinux.org:443
+            cdn.alpinelinux.org:443
+            get.trivy.dev:443
+            check.trivy.dev:443
+            fulcio.sigstore.dev:443
+            rekor.sigstore.dev:443
+            timestamp.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
