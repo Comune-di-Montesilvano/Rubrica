@@ -1,12 +1,15 @@
 name: Test
-
+# Build, vet, staticcheck e test Go a ogni PR e in merge queue (il check `test` e' richiesto
+# dal ruleset di main). Niente run su push di main: il commit e' gia' stato provato cosi'
+# com'e' nella merge queue.
 on:
-  push:
-    branches:
-      - main
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: test-${{ github.ref }}
@@ -17,13 +20,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Traffico in uscita registrato (audit, non bloccato): host contattati nel log del
+      # post-step e nella pagina insights StepSecurity della run.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Unica fonte della versione Go: il FROM golang del Dockerfile (aggiornato da
+      # Dependabot). La CI prova lo stesso toolchain che compila il binario di produzione.
+      - name: Versione Go dal Dockerfile
+        id: go
+        run: |
+          v=$(sed -n 's/^FROM golang:\([0-9.]*\)-alpine.*/\1/p' Dockerfile | head -n1)
+          [ -n "$v" ] || { echo "::error::FROM golang non trovato nel Dockerfile"; exit 1; }
+          v2=$(sed -n 's/^FROM golang:\([0-9.]*\)-alpine.*/\1/p' Dockerfile.remota | head -n1)
+          [ "$v" = "$v2" ] || { echo "::error::Go diverso tra Dockerfile ($v) e Dockerfile.remota ($v2)"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.25'
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
       - name: Build
         run: go build ./...
@@ -31,21 +57,33 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test
+      # Versione fissata in tools/go.mod (direttiva tool, aggiornata da Dependabot).
+      - name: Staticcheck
+        run: go tool -modfile=tools/go.mod staticcheck ./...
+
+      - name: Test (race + copertura)
         env:
           CGO_ENABLED: 1
-        run: go test ./... -race -v
+        run: |
+          go test ./... -race -coverprofile=coverage.out -covermode=atomic
+          {
+            echo "## Copertura"
+            echo
+            echo '```'
+            go tool cover -func=coverage.out | tail -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      # Scan bloccante su dipendenze go.mod/go.sum — coglie CVE note prima
-      # ancora di arrivare al build immagine (che scansiona di nuovo,
-      # report-only, in release.yml).
-      - name: Trivy scan filesystem dependencies
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      # Test dei gate di sicurezza su copie fisse (scripts/ci/test/fixtures), mai sui file
+      # vivi: Dependabot e l'autofix li modificano.
+      - name: Test gate di sicurezza
+        run: bash scripts/ci/test/gates.sh
+
+      - name: Upload copertura
+        if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          version: latest # il binario Trivy pinnato di default da questa release dell'action (0.69.1) non installa
-          scan-type: fs
-          scan-ref: .
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: ${{ github.workspace }}/.trivyignore
+          name: coverage-${{ github.run_id }}
+          path: coverage.out
+          retention-days: 7
+          if-no-files-found: ignore

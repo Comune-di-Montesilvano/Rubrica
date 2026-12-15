@@ -1,0 +1,263 @@
+name: Sicurezza
+# Controlli sul sorgente a ogni PR, in merge queue e su push su main, piu' un giro
+# giornaliero (nuovi advisory su dipendenze invariate). I job sono required check del
+# ruleset di main: anche l'auto-merge di Dependabot li aspetta.
+# Vulnerabilita' differenziali su PR e coda (bloccano solo le NUOVE, gate preso dalla base),
+# assolute su push e giornaliero; segreti e misconfig sempre assoluti.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Dipendenze aggiunte o aggiornate dalla PR con advisory high/critical (Go modules e
+  # Actions). Solo sulle PR: in merge queue e su push il job risulta saltato, che per un
+  # required check vale verde.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  # Vulnerabilita' Go (moduli e libreria standard) RAGGIUNGIBILI dal codice: govulncheck
+  # analizza il grafo delle chiamate, una CVE in una funzione mai chiamata non blocca.
+  # Il toolchain e' quello del Dockerfile: le CVE della stdlib dipendono da lui.
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DIFF: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout base
+        if: env.DIFF == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: .base
+          persist-credentials: false
+
+      - name: Versione Go dal Dockerfile
+        id: go
+        run: |
+          v=$(sed -n 's/^FROM golang:\([0-9.]*\)-alpine.*/\1/p' Dockerfile | head -n1)
+          [ -n "$v" ] || { echo "::error::FROM golang non trovato nel Dockerfile"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - name: govulncheck (assoluto)
+        if: env.DIFF != 'true'
+        env:
+          CGO_ENABLED: 1
+        run: go tool -modfile=tools/go.mod govulncheck ./...
+
+      # Stesso binario (versione di tools/go.mod della testa) e stesso DB per testa e base.
+      # Exit di govulncheck ignorato in modo json: decide il gate, che fallisce (exit 2) se
+      # uno dei due report non e' valido.
+      - name: govulncheck differenziale (nuove rispetto alla base)
+        if: env.DIFF == 'true'
+        env:
+          CGO_ENABLED: 1
+        run: |
+          set -euo pipefail
+          go tool -modfile=tools/go.mod govulncheck -format json ./... > "$RUNNER_TEMP/head.json" || true
+          tools_mod="$GITHUB_WORKSPACE/tools/go.mod"
+          (cd .base && go tool -modfile="$tools_mod" govulncheck -format json ./... > "$RUNNER_TEMP/base.json") || true
+          # Gate dalla base quando esiste: una PR non puo' indebolire il gate che la giudica.
+          GATE=.base/scripts/ci/vuln-gate.sh; [ -f "$GATE" ] || GATE=scripts/ci/vuln-gate.sh
+          bash "$GATE" --format govulncheck --head "$RUNNER_TEMP/head.json" --base "$RUNNER_TEMP/base.json"
+
+  # CVE in go.mod, segreti committati e misconfig di Dockerfile/compose. Su PR e coda le
+  # vulnerabilita' sono gia' coperte (differenziali) da govulncheck: qui solo secret e
+  # misconfig, che nascono da modifiche al repo e restano assoluti.
+  trivy-fs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      DIFF: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trivy filesystem
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          # Versione fissa: un rilascio Trivy compromesso non entra in automatico.
+          # trivy-version-check.yml apre la PR di aggiornamento.
+          version: v0.77.0
+          scan-type: fs
+          scan-ref: .
+          scanners: ${{ env.DIFF == 'true' && 'secret,misconfig' || 'vuln,secret,misconfig' }}
+          format: sarif
+          output: trivy-fs.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+          # Senza, con format sarif l'action ignora `severity` ed exit-code scatta su tutto.
+          limit-severities-for-sarif: true
+          trivyignores: .trivyignore.yaml
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+  # Stesse immagini di release.yml, buildate dal codice (nessun push) e scansionate prima
+  # del merge: un bump Dependabot dell'immagine base con CVE non arriva su main.
+  trivy-image:
+    # Nome stabile: e' quello registrato come required check nel ruleset.
+    name: trivy-image (${{ matrix.app }})
+    # Build e scansione solo in merge queue, su main e nel giro giornaliero: sulle PR gli
+    # step sono saltati (job verde). Skip per step e non per job: un job matrice saltato
+    # non crea i check "trivy-image (<app>)" richiesti dal ruleset.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      BASE_SHA: ${{ github.event.merge_group.base_sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: rubrica
+            dockerfile: Dockerfile
+          - app: rubrica-remota
+            dockerfile: Dockerfile.remota
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          persist-credentials: false
+
+      # Base della coda in .base: il gate differenziale si prende da li'.
+      - name: Checkout base
+        if: github.event_name == 'merge_group'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: .base
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: github.event_name != 'pull_request'
+
+      - name: Data per PKG_REFRESH
+        if: github.event_name != 'pull_request'
+        id: day
+        run: echo "pkg_refresh=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      # Cache in sola lettura dal registry (package pubblici): nessun login, nessuna
+      # scrittura da codice di una PR.
+      - name: Build ${{ matrix.app }} (senza push)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          push: false
+          pull: true
+          tags: scan/${{ matrix.app }}:pr
+          build-args: |
+            PKG_REFRESH=${{ steps.day.outputs.pkg_refresh }}
+          cache-from: type=registry,ref=ghcr.io/comune-di-montesilvano/${{ matrix.app }}:buildcache
+
+      # In merge queue il gate e' differenziale rispetto alla `latest` pubblicata: una CVE
+      # gia' in produzione non blocca le PR, la corregge il rebuild notturno o l'autofix.
+      # Su push e schedule resta assoluto.
+      - name: Trivy ${{ matrix.app }}
+        if: github.event_name != 'pull_request'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: scan/${{ matrix.app }}:pr
+          format: sarif
+          output: trivy-image.sarif
+          severity: CRITICAL,HIGH
+          exit-code: ${{ github.event_name == 'merge_group' && '0' || '1' }}
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          trivyignores: .trivyignore.yaml
+
+      - name: Trivy ${{ matrix.app }} differenziale (nuove rispetto a latest)
+        if: github.event_name == 'merge_group'
+        env:
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+          LATEST: ghcr.io/comune-di-montesilvano/${{ matrix.app }}:latest
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          opts=(image --quiet --skip-db-update --scanners vuln --severity "CRITICAL,HIGH"
+            --ignore-unfixed --ignorefile .trivyignore.yaml --format json)
+          trivy "${opts[@]}" --output "$RUNNER_TEMP/head.json" "scan/$APP:pr"
+          if docker pull --quiet "$LATEST" >/dev/null 2>&1; then
+            trivy "${opts[@]}" --output "$RUNNER_TEMP/base.json" "$LATEST"
+            base=(--base "$RUNNER_TEMP/base.json")
+          else
+            echo "::warning::$LATEST non disponibile: tutte le vulnerabilita' contano come nuove"
+            base=(--base-empty)
+          fi
+          # Gate dalla base quando esiste: una PR non puo' indebolire il gate che la giudica.
+          GATE=.base/scripts/ci/vuln-gate.sh; [ -f "$GATE" ] || GATE=scripts/ci/vuln-gate.sh
+          bash "$GATE" --format trivy --head "$RUNNER_TEMP/head.json" "${base[@]}"
+
+      - name: Upload SARIF
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image-${{ matrix.app }}

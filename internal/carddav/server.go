@@ -84,10 +84,6 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) handleWellKnown(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/carddav/", http.StatusMovedPermanently)
-}
-
 func (s *Server) handleOptions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Allow", "OPTIONS, PROPFIND, REPORT, GET, HEAD")
 	w.Header().Set("DAV", "1, 3, extended-mkcol, addressbook")

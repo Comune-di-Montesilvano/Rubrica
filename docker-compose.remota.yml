@@ -5,8 +5,16 @@
 # Variabili e valori: .env.remota.example (in locale --env-file .env.remota).
 services:
   rubrica-remota:
-    image: ghcr.io/comune-di-montesilvano/rubrica-remota:latest
-    pull_policy: always
+    image: ghcr.io/comune-di-montesilvano/rubrica-remota:${IMAGE_TAG:-latest}
+    # Hardening runtime (docs/ci-cd.md): binario statico distroless, nessuna scrittura su disco.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    # always: Portainer deve riscaricare latest (vedi CLAUDE.md). Lo smoke test della CI
+    # usa missing: le immagini della run hanno solo un tag locale.
+    pull_policy: ${PULL_POLICY:-always}
     build:
       context: .
       dockerfile: Dockerfile.remota

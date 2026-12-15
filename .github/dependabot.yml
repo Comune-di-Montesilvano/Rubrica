@@ -1,23 +1,77 @@
 version: 2
+# Ogni ecosistema: minor+patch raggruppate in una sola PR, mergiata in automatico dalla merge
+# queue (dependabot-automerge.yml) se i check richiesti sono verdi; le major restano PR
+# singole, aperte come promemoria per l'upgrade manuale.
+# Controllo giornaliero con cooldown di 7 giorni: una versione appena pubblicata, anche
+# compromessa e ritirata dopo qualche giorno, non entra in automatico. Major a 14 giorni solo
+# per gomod (docker, docker-compose e github-actions non supportano semver-major-days).
+# Il cooldown non si applica ai Dependabot security updates (attivi sul repo): le correzioni
+# di advisory arrivano subito. Giro alle 01:00 cosi' l'auto-merge finisce prima del rebuild
+# giornaliero di latest (release.yml, 04:30 UTC).
 updates:
+  # Moduli dell'app e tool della CI (tools/go.mod: govulncheck, staticcheck).
   - package-ecosystem: gomod
-    directory: "/"
+    directories:
+      - "/"
+      - "/tools"
     schedule:
-      interval: weekly
+      interval: daily
+      time: "01:00"
+      timezone: Europe/Rome
     cooldown:
       default-days: 7
       semver-major-days: 14
+    groups:
+      gomod-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
 
+  # Dockerfile e Dockerfile.remota: tag e digest delle immagini base (golang, alpine,
+  # distroless). Il FROM golang e' anche la versione Go della CI.
   - package-ecosystem: docker
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
+      time: "01:00"
+      timezone: Europe/Rome
     cooldown:
       default-days: 7
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # Immagini di terze parti nei compose (cosign di verify-images), fissate per digest.
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: daily
+      time: "01:00"
+      timezone: Europe/Rome
+    cooldown:
+      default-days: 7
+    groups:
+      compose-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
 
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
+      time: "01:00"
+      timezone: Europe/Rome
     cooldown:
       default-days: 7
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope

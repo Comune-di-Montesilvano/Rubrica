@@ -22,6 +22,9 @@ go test ./...
 go test ./internal/ldap/...          # single package
 go test -run TestName ./internal/... # single test
 go vet ./...
+go tool -modfile=tools/go.mod staticcheck ./...   # tool fissati in tools/go.mod (modulo separato)
+go tool -modfile=tools/go.mod govulncheck ./...
+bash scripts/ci/test/gates.sh                    # test dei gate di sicurezza (serve jq)
 
 # Docker
 docker build --build-arg VERSION=0.1.0 -t rubrica:0.1.0 .
@@ -31,14 +34,14 @@ docker compose up -d --build   # rebuild + redeploy against real LDAP for end-to
 **On Windows dev machines without a native C compiler**, `go build`/`go test` fail (cgo needs gcc for `go-sqlite3`). Run them in a throwaway container instead:
 
 ```bash
-MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/app" -w //app golang:1.25-alpine \
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/app" -w //app golang:1.27-alpine \
   sh -c "apk add --no-cache gcc musl-dev sqlite-dev >/dev/null 2>&1 && CGO_ENABLED=1 go test ./... -v"
 ```
 `MSYS_NO_PATHCONV=1` and the `//app` double-slash stop Git Bash from mangling the `-w` path into a Windows path.
 
-Per leggere il sorgente/API di una dipendenza senza toccare `go.mod`: `MSYS_NO_PATHCONV=1 docker run --rm golang:1.25-alpine sh -c "mkdir /w && cd /w && go mod init x && go get <mod>@<ver> && grep -n '^func ' /go/pkg/mod/<mod>@<ver>/*.go"` (non usare `/tmp` come root del modulo: Go ignora il `go.mod` lì).
+Per leggere il sorgente/API di una dipendenza senza toccare `go.mod`: `MSYS_NO_PATHCONV=1 docker run --rm golang:1.27-alpine sh -c "mkdir /w && cd /w && go mod init x && go get <mod>@<ver> && grep -n '^func ' /go/pkg/mod/<mod>@<ver>/*.go"` (non usare `/tmp` come root del modulo: Go ignora il `go.mod` lì).
 
-CI (`.github/workflows/test.yml` + `release.yml`) on push/PR to `main`: `go build` → `go vet` → `go test -race`, plus a blocking Trivy filesystem scan. Tags build+push a multi-arch image to `ghcr.io` (report-only Trivy image scan) via `release.yml`.
+CI/CD = baseline di ComunicaPA, dettagli e gap residui in `docs/ci-cd.md` (aggiornarlo quando cambia un workflow, il ruleset o un'impostazione di sicurezza). **La versione Go della CI è quella del `FROM golang` del `Dockerfile`** (unica fonte, Dependabot la aggiorna; `Dockerfile.remota` deve avere la stessa, `test.yml` fallisce altrimenti): le CVE della libreria standard dipendono dal toolchain che compila il binario, e si correggono solo ricompilando — è una delle cause del rebuild notturno di `latest` (`release.yml` 04:30, `scripts/rebuild-check.sh`). `release.yml` pubblica per digest, firma, prova lo stack (`scripts/smoke-stack.sh`) e solo allora sposta i tag; si collauda solo con dispatch su `main` dopo il merge (`-f dry_run=true`, poi `-f rebuild_latest=true`). Smoke in locale: vedi testata di `scripts/smoke-stack.sh` (porte libere via `SERVER_PORT`/`LDAP_SERVER_PORT`/`REMOTA_PORT` nell'env file, `PULL_POLICY=missing` + `IMAGE_TAG=<tag locale>`).
 
 ## Architecture
 
@@ -71,7 +74,8 @@ Single Go binary, no framework beyond `gorilla/mux` for routing. `cmd/server/mai
 - `SESSION_SECRET` defaults to `change-me-in-production`; must be overridden for any real deployment.
 - **`contacts.ldap_ext` è multi-valore separato da `;`** (es. `"700;701"`, anche con spazi/token vuoti): va sempre diviso (vedi `database.splitExtensions`, template func `extList`), mai confrontato come stringa singola.
 - **Telefoni VoIP (TJE-282P, web UI `http://<ip>/admin/home.asp`)** ricevono la config LDAP dal template di auto-provisioning del ViVo, oggi puntato all'LDAP interno del centralino (`10.0.90.253:389`, `dc=voip,dc=local`): una modifica fatta a mano sul singolo telefono viene sovrascritta al provisioning successivo. La porta 389 del ViVo **non è raggiungibile dalla LAN di sviluppo** (solo dalla VLAN voce, mentre la porta 80 sì): non si può interrogare da qui, e un servizio di Rubrica destinato ai telefoni richiede di aprire il firewall VLAN voce → host Rubrica.
-- **`docker-compose.yml` has `pull_policy: always`** on the `rubrica` service — needed because it also has a `build:` section (for the local `docker compose up -d --build` dev flow), and without it a plain `docker compose up -d` (what Portainer's stack redeploy runs) can use a stale local build/cache instead of pulling the freshly-pushed `ghcr.io/.../rubrica:latest`. Without this, the UI version tag shows `dev` in prod even though `release.yml` bakes the real tag into the pushed image (`AppVersion` via ldflags, see `cmd/server/main.go`) — a local build with no `VERSION` build-arg silently defaults to `dev`.
+- **`docker-compose.yml` has `pull_policy: ${PULL_POLICY:-always}`** on the `rubrica` service — needed because it also has a `build:` section (for the local `docker compose up -d --build` dev flow), and without it a plain `docker compose up -d` (what Portainer's stack redeploy runs) can use a stale local build/cache instead of pulling the freshly-pushed `ghcr.io/.../rubrica:latest`. Without this, the UI version tag shows `dev` in prod even though `release.yml` bakes the real tag into the pushed image (`AppVersion` via ldflags, see `cmd/server/main.go`) — a local build with no `VERSION` build-arg silently defaults to `dev`. `PULL_POLICY=missing` only for the CI smoke test (images with a local-only tag).
+- **Compose di produzione indurito**: `read_only`, `cap_drop: ALL`, `no-new-privileges` (anchor `x-hardening`); scritture solo su `/data` (volume) e `/tmp` (tmpfs, `mode=` e non `uid=`: podman rifiuta `uid=`). Un nuovo path scritto dall'app fuori da lì fallisce in prod con "read-only file system" — lo smoke test di `release.yml` lo cerca nei log. Servizio one-shot `verify-images`: con `VERIFY_IMAGES=true` rubrica parte solo se `rubrica:${IMAGE_TAG}` è firmata da `release.yml` (spento per default).
 - **`docker cp` onto a running container's DB file breaks it** — the copied file lands root-owned (readonly for the `rubrica` user → "attempt to write a readonly database") and any `-wal`/`-shm` left from the old file is now mismatched with the new one. Recovery: `docker exec -u root <container> chown rubrica:rubrica /data/ldavsync.db && rm -f /data/ldavsync.db-wal /data/ldavsync.db-shm`, then restart. Prefer `VACUUM INTO` (see `internal/backup`) over file copy for any programmatic snapshot/restore — it never touches the live file.
 - **`{{eq $ptr .Val}}` in `html/template` truncates the rest of the render if `$ptr` is `*T` and `.Val` is `T`** (mismatched types) — no HTTP error, the response just stops mid-page (e.g. missing form/buttons after that point). Dereference first (see `derefInt64ID` func in `main.go`, used for `GroupCategory.ParentID`) before comparing a nullable pointer field to a non-pointer id.
 - **`/admin/pbx` "Filtri di esclusione" form always writes all three checkboxes on save** — submitting with one unchecked (or by mistake) persists `pbx_exclude_unnamed`/`_inactive_groups`/`_empty_groups` as `false` in `app_config`, silently letting placeholder contacts (`"Interno <592>"` etc.) and junk call groups back in on the next sync. If those reappear, check `SELECT key,value FROM app_config WHERE key LIKE 'pbx_exclude%'` before assuming a code regression.

@@ -1,7 +1,46 @@
+# Hardening runtime comune (baseline CI/CD, docs/ci-cd.md): niente capability, niente
+# escalation, filesystem in sola lettura; scritture solo su /data (volume) e /tmp (tmpfs).
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+
 services:
+  # Verifica delle firme cosign prima dell'avvio: con VERIFY_IMAGES=true rubrica parte solo
+  # se l'immagine di IMAGE_TAG e' firmata da release.yml di questo repo. Spenta per default
+  # (dev locale, smoke test della CI): si accende dalle variabili dello stack Portainer.
+  # Una variabile, non un profilo: con un profilo una verifica fallita darebbe solo un warning.
+  verify-images:
+    <<: *hardening
+    # Variante -dev (shell busybox per il toggle); fissata per digest.
+    image: ghcr.io/sigstore/cosign/cosign:v3.1.6-dev@sha256:92c6e36fa840ec72f6c54a2c064a9de5c64fd6f489ce7eaa04641c8ee84cca58
+    restart: "no"
+    tmpfs:
+      - /home/nonroot:mode=1777
+    environment:
+      VERIFY_IMAGES: ${VERIFY_IMAGES:-false}
+      IMAGE_TAG: ${IMAGE_TAG:-latest}
+    entrypoint: ["/busybox/sh", "-ec"]
+    command:
+      - |
+        if [ "$$VERIFY_IMAGES" != "true" ]; then
+          echo "Verifica firme disattivata (VERIFY_IMAGES=$$VERIFY_IMAGES)"
+          exit 0
+        fi
+        cosign verify \
+          --certificate-identity-regexp '^https://github\.com/Comune-di-Montesilvano/Rubrica/\.github/workflows/release\.yml@refs/(tags/v.*|heads/main)$$' \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+          "ghcr.io/comune-di-montesilvano/rubrica:$$IMAGE_TAG" >/dev/null
+        echo "Firma verificata: rubrica:$$IMAGE_TAG"
+
   rubrica:
-    image: ghcr.io/comune-di-montesilvano/rubrica:latest
-    pull_policy: always
+    <<: *hardening
+    image: ghcr.io/comune-di-montesilvano/rubrica:${IMAGE_TAG:-latest}
+    # always: Portainer deve riscaricare latest (vedi CLAUDE.md). Lo smoke test della CI
+    # usa missing: le immagini della run hanno solo un tag locale.
+    pull_policy: ${PULL_POLICY:-always}
     build:
       context: .
       dockerfile: Dockerfile
@@ -16,6 +55,12 @@ services:
       - "${LDAP_SERVER_PORT:-10389}:${LDAP_SERVER_PORT:-10389}"
     volumes:
       - rubrica-data:/data
+    tmpfs:
+      # File temporanei di SQLite (VACUUM INTO dei backup) e di Go.
+      - /tmp:mode=1777,size=64m
+    depends_on:
+      verify-images:
+        condition: service_completed_successfully
     environment:
       - SERVER_HOST=${SERVER_HOST:-0.0.0.0}
       - SERVER_PORT=${SERVER_PORT:-8080}
