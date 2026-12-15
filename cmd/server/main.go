@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/Comune-di-Montesilvano/Rubrica/internal/logsafe"
 	"html/template"
 	"io"
 	"log"
@@ -675,7 +676,7 @@ func handleContactDetail(w http.ResponseWriter, r *http.Request) {
 
 	contactWithGroups, err := pbService.GetContactWithGroups(uid)
 	if err != nil {
-		log.Printf("[CONTACT] Failed to get %s: %v", uid, err)
+		log.Printf("[CONTACT] Failed to get %s: %s", logsafe.S(uid), logsafe.E(err))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -704,7 +705,7 @@ func handleContactDetailFragment(w http.ResponseWriter, r *http.Request) {
 
 	contactWithGroups, err := pbService.GetContactWithGroups(uid)
 	if err != nil {
-		log.Printf("[CONTACT] Failed to get %s: %v", uid, err)
+		log.Printf("[CONTACT] Failed to get %s: %s", logsafe.S(uid), logsafe.E(err))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -728,7 +729,7 @@ func handleExportVCard(w http.ResponseWriter, r *http.Request) {
 
 	contact, err := db.GetContact(uid)
 	if err != nil {
-		log.Printf("[EXPORT] Failed to get contact %s: %v", uid, err)
+		log.Printf("[EXPORT] Failed to get contact %s: %s", logsafe.S(uid), logsafe.E(err))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -790,7 +791,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	isAuth, isAdmin, err := ldap.Authenticate(username, password, cfg)
 	if err != nil {
-		log.Printf("[AUTH] Error for user %s: %v", username, err)
+		log.Printf("[AUTH] Error for user %s: %s", logsafe.S(username), logsafe.E(err))
 		http.Redirect(w, r, "/login?error=1", http.StatusFound)
 		return
 	}
@@ -1371,6 +1372,7 @@ func pbxData(r *http.Request) map[string]interface{} {
 	data["PBXURL"] = url
 	data["PBXUser"] = user
 	data["PBXHasPassword"] = pass != ""
+	data["PBXTLSPin"], _ = db.GetConfig(pbx.PBXTLSPinConfigKey)
 	data["PBXExcludeUnnamed"] = filters.ExcludeUnnamed
 	data["PBXExcludeInactiveGroups"] = filters.ExcludeInactiveGroups
 	data["PBXExcludeEmptyGroups"] = filters.ExcludeEmptyGroups
@@ -1531,7 +1533,16 @@ func handleAdminSavePBXConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := db.SetConfig(pbx.PBXURLConfigKey, strings.TrimSpace(r.FormValue("pbx_url"))); err != nil {
+	// URL nuovo o richiesta esplicita: il prossimo sync fissa di nuovo il certificato TLS.
+	oldURL, _, _ := pbx.LoadPBXConfig(db)
+	newURL := strings.TrimSpace(r.FormValue("pbx_url"))
+	if newURL != oldURL || r.FormValue("reset_tls_pin") != "" {
+		if err := db.SetConfig(pbx.PBXTLSPinConfigKey, ""); err != nil {
+			http.Error(w, "Failed to reset PBX certificate pin", http.StatusInternalServerError)
+			return
+		}
+	}
+	if err := db.SetConfig(pbx.PBXURLConfigKey, newURL); err != nil {
 		http.Error(w, "Failed to save PBX URL", http.StatusInternalServerError)
 		return
 	}
@@ -1697,7 +1708,7 @@ func handleAdminDeleteBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.Remove(filepath.Join(backupDir(), name)); err != nil && !os.IsNotExist(err) {
-		log.Printf("[ADMIN] Failed to delete backup %s: %v", name, err)
+		log.Printf("[ADMIN] Failed to delete backup %s: %s", logsafe.S(name), logsafe.E(err))
 	}
 	renderAdminBackup(w, r)
 }

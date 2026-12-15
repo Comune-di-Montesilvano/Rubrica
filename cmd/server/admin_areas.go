@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/Comune-di-Montesilvano/Rubrica/internal/logsafe"
 	"log"
 	"net/http"
 	"strconv"
@@ -474,7 +475,7 @@ func handleAdminADSuggest(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ldap.ErrInvalidAttr):
 		data["Error"] = "Nome di attributo LDAP non valido"
 	case err != nil:
-		log.Printf("[ADMIN] Suggerimenti AD: %v", err)
+		log.Printf("[ADMIN] Suggerimenti AD: %s", logsafe.E(err))
 		data["Error"] = "AD non disponibile"
 	default:
 		data["Suggestions"] = sugg
@@ -566,6 +567,6 @@ func saveManualSubAreas(r *http.Request, uid, area string) {
 		return
 	}
 	if err := db.SetContactSubAreas(id, manualSubAreas(r, area, database.BuildAreaNodes(areas))); err != nil {
-		log.Printf("[ADMIN] Sotto-aree di %s non salvate: %v", uid, err)
+		log.Printf("[ADMIN] Sotto-aree di %s non salvate: %s", logsafe.S(uid), logsafe.E(err))
 	}
 }

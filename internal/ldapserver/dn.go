@@ -8,11 +8,15 @@ import (
 )
 
 // escapeDNValue fa l'escape di un valore da usare in un RDN (RFC 4514):
-// i caratteri speciali ovunque, spazio/# in testa e spazio in coda.
+// i caratteri speciali ovunque, spazio/# in testa e spazio in coda, NUL come \00.
 func escapeDNValue(v string) string {
 	var b strings.Builder
 	last := len(v) - 1
 	for i, r := range v {
+		if r == 0 {
+			b.WriteString(`\00`)
+			continue
+		}
 		if strings.ContainsRune(`,+"\<>;=`, r) ||
 			(i == 0 && (r == ' ' || r == '#')) ||
 			(i == last && r == ' ') {

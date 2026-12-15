@@ -2,6 +2,7 @@ package remota
 
 import (
 	"context"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -36,7 +37,10 @@ type Server struct {
 	lim   *Limiter
 	store *sessions.CookieStore
 	tmpl  *template.Template
-	pwSum [32]byte
+	// PBKDF2 della password unica con salt casuale per processo: confronto in tempo
+	// costante tra derivazioni di pari lunghezza, mai la password in chiaro in memoria.
+	pwSalt []byte
+	pwKey  []byte
 
 	// Sleep applica il ritardo dei login falliti (sostituibile nei test).
 	Sleep func(time.Duration)
@@ -63,11 +67,16 @@ func NewServer(cfg Config, c Cercatore, l *Limiter) *Server {
 	// un cookie copiato resterebbe decodificabile oltre la durata di sessione.
 	store.MaxAge(int(sessionAge / time.Second))
 	tmpl := template.Must(template.New("").Funcs(template.FuncMap{"cifre": cifre, "leggibile": leggibile, "url": func(p string) string { return cfg.BasePath + p }}).ParseFS(assets, "assets/*.html"))
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		panic("remota: salt casuale: " + err.Error())
+	}
 	return &Server{
 		cfg: cfg, cerca: c, lim: l, store: store, tmpl: tmpl,
-		pwSum: sha256.Sum256([]byte(cfg.Password)),
-		Sleep: time.Sleep,
-		Now:   time.Now,
+		pwSalt: salt,
+		pwKey:  derivePassword(cfg.Password, salt),
+		Sleep:  time.Sleep,
+		Now:    time.Now,
 	}
 }
 
@@ -227,8 +236,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, r, sess, http.StatusOK, loginData{Errore: "Sessione scaduta, inserisci di nuovo la password."})
 		return
 	}
-	sum := sha256.Sum256([]byte(r.PostFormValue("password")))
-	if subtle.ConstantTimeCompare(sum[:], s.pwSum[:]) != 1 {
+	if subtle.ConstantTimeCompare(derivePassword(r.PostFormValue("password"), s.pwSalt), s.pwKey) != 1 {
 		s.Sleep(s.lim.Fail(ip))
 		log.Printf("[remota] login fallito ip=%s", ip)
 		s.renderLogin(w, r, sess, http.StatusOK, loginData{Errore: "Password non corretta."})
@@ -381,4 +389,16 @@ func minuti(d time.Duration) string {
 func seeOther(w http.ResponseWriter, target string) {
 	w.Header().Set("Location", target)
 	w.WriteHeader(http.StatusSeeOther)
+}
+
+// pbkdf2Iter: iterazioni PBKDF2-HMAC-SHA256 (OWASP 2023: 600.000). Variabile per i test.
+var pbkdf2Iter = 600_000
+
+// derivePassword deriva 32 byte da pw con PBKDF2-HMAC-SHA256.
+func derivePassword(pw string, salt []byte) []byte {
+	k, err := pbkdf2.Key(sha256.New, pw, salt, pbkdf2Iter, 32)
+	if err != nil {
+		panic("remota: pbkdf2: " + err.Error())
+	}
+	return k
 }
