@@ -1,0 +1,175 @@
+name: Autofix sicurezza
+# Correzioni autonome su main, rete di sicurezza per quando Dependabot non le porta subito
+# (attesa di 30 giorni sugli aggiornamenti normali, nessun security update per le immagini):
+#  - moduli Go segnalati da govulncheck → versione corretta piu' bassa che chiude tutti gli
+#    advisory del modulo, pubblicata da almeno 48h (scripts/ci/autofix);
+#  - libreria standard Go → digest del FROM golang (stesso tag) con Go >= quella richiesta;
+#  - immagini base runtime → digest nuovo dello stesso tag se ha meno CVE OS con fix
+#    (scripts/ci/base-images.sh: le basi sono fissate per digest, il rebuild non le aggiorna).
+# Una PR unica col token della GitHub App, auto-merge: entra solo dopo tutti i check della
+# merge queue (test, e2e, scansioni). Con una PR autofix gia' aperta non ne apre altre (la
+# rimette in coda requeue-green-prs.yml). Il merge su main e' causa a del rebuild di latest
+# (release.yml, 04:30 UTC), quindi la correzione arriva in produzione la notte stessa.
+on:
+  schedule:
+    # Dopo il giro Dependabot (01:00 Europe/Rome), prima del rebuild di latest (04:30 UTC).
+    - cron: "30 2 * * *"
+  # Sicurezza fallita su main (push o giro giornaliero): advisory nuovi da correggere subito.
+  workflow_run:
+    workflows: [Sicurezza]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Solo analisi: piano nel log e nel riepilogo, nessuna PR"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-autofix
+  cancel-in-progress: false
+
+jobs:
+  autofix:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       contains(fromJSON('["push","schedule"]'), github.event.workflow_run.event))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DRY_RUN: ${{ inputs.dry_run == true }}
+      REPO: ${{ github.repository }}
+      W: ${{ github.workspace }}/../autofix
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Versione Go dal Dockerfile
+        id: go
+        run: |
+          v=$(sed -n 's/^FROM golang:\([0-9.]*\)-alpine.*/\1/p' Dockerfile | head -n1)
+          [ -n "$v" ] || { echo "::error::FROM golang non trovato nel Dockerfile"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+
+      # Piano dei moduli e della libreria standard (nessuna modifica ai file).
+      - name: Piano govulncheck
+        run: |
+          set -euo pipefail
+          mkdir -p "$W"
+          go tool -modfile=tools/go.mod govulncheck -format json ./... > "$W/vuln.json"
+          go run ./scripts/ci/autofix -govulncheck "$W/vuln.json" > "$W/plan.json"
+          jq '{modules: [.modules[] | "\(.path) \(.from) -> \(.to)"], pending: [.pending[] | "\(.path) \(.to): \(.reason)"], stdlib: .stdlib}' "$W/plan.json"
+
+      - name: Piano immagini base
+        run: |
+          set -euo pipefail
+          STDLIB_MIN_GO=$(jq -r '.stdlib.min_go // empty' "$W/plan.json") \
+            bash scripts/ci/base-images.sh Dockerfile Dockerfile.remota > "$W/images.tsv"
+          cat "$W/images.tsv"
+
+      # Moduli: go get alla versione del piano + tidy. Immagini: il digest vecchio sostituito
+      # ovunque compaia (stessa base in piu' Dockerfile).
+      - name: Applica correzioni
+        id: apply
+        run: |
+          set -euo pipefail
+          while read -r mod to; do
+            go get "$mod@$to"
+          done < <(jq -r '.modules[] | "\(.path) \(.to)"' "$W/plan.json")
+          if [ "$(jq '.modules | length' "$W/plan.json")" -gt 0 ]; then go mod tidy; fi
+          while IFS=$'\t' read -r ref new _; do
+            old=${ref#*@}
+            [[ "$old" =~ ^sha256:[0-9a-f]{64}$ && "$new" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::digest non valido: $ref $new"; exit 1; }
+            sed -i "s/@$old/@$new/g" Dockerfile Dockerfile.remota
+          done < "$W/images.tsv"
+          git diff --stat
+          if git diff --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      # Prova veloce prima di aprire la PR (la prova completa la fa la merge queue).
+      - name: Build e vet
+        if: steps.apply.outputs.changed == 'true'
+        run: |
+          go build ./...
+          go vet ./...
+
+      - name: Riepilogo
+        if: always()
+        run: |
+          {
+            echo "## Autofix sicurezza"
+            echo
+            if [ -s "$W/plan.json" ]; then
+              jq -r '(.modules[] | "- correzione: `\(.path)` \(.from) → \(.to) (\(.ids | join(", ")))"),
+                     (.pending[] | "- in attesa: `\(.path)` \(.to): \(.reason)"),
+                     (if .stdlib then "- libreria standard: serve Go >= \(.stdlib.min_go) (\(.stdlib.ids | length) advisory)" else empty end)' "$W/plan.json"
+            fi
+            [ -s "$W/images.tsv" ] && awk -F'\t' '{ printf "- immagine base: `%s` → `%s` (%s)\n", $1, $2, $3 }' "$W/images.tsv"
+            [ "${{ steps.apply.outputs.changed }}" = "true" ] || echo "Nessuna correzione da applicare."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Token GitHub App
+        id: app
+        if: steps.apply.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          # Solo commit sui branch security-autofix/* e PR (creazione, auto-merge).
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: PR di correzione
+        if: steps.apply.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          open=$(gh pr list -R "$REPO" --state open --limit 100 --json number,headRefName \
+            --jq '[.[] | select(.headRefName | startswith("security-autofix/")) | .number] | first // empty')
+          if [ -n "$open" ]; then
+            echo "::notice::PR autofix #$open gia' aperta: nessuna nuova PR finche' non viene mergiata o chiusa"
+            exit 0
+          fi
+          branch="security-autofix/$(date -u +%Y%m%d-%H%M)"
+          body=$(
+            echo "Correzioni di sicurezza automatiche su \`main\` (\`security-autofix.yml\`)."
+            echo
+            jq -r '(.modules[] | "- `\(.path)` \(.from) → **\(.to)** (\(.ids | join(", ")), pubblicata \(.published))"),
+                   (if .stdlib then "- libreria standard: serve Go >= \(.stdlib.min_go) (\(.stdlib.ids | join(", ")))" else empty end)' "$W/plan.json"
+            awk -F'\t' '{ printf "- immagine base `%s` → `%s`: %s\n", $1, $2, $3 }' "$W/images.tsv"
+            pending=$(jq -r '.pending[] | "- `\(.path)` \(.to): \(.reason)"' "$W/plan.json")
+            if [ -n "$pending" ]; then echo; echo "In attesa (non incluse):"; echo "$pending"; fi
+            echo
+            echo "Auto-merge: entra solo dopo tutti i check della merge queue (test, e2e, scansioni); il rebuild di \`latest\` delle 04:30 UTC la porta in produzione."
+          )
+          bash scripts/ci/gh-commit.sh --repo "$REPO" --branch "$branch" --base "$(git rev-parse HEAD)" \
+            --message "fix(security): correzioni automatiche $(date -u +%Y-%m-%d)" \
+            --allow go.mod --allow go.sum --allow Dockerfile --allow Dockerfile.remota
+          url=$(gh pr create -R "$REPO" --base main --head "$branch" --title "fix(security): correzioni automatiche $(date -u +%Y-%m-%d)" --body "$body")
+          gh pr merge "$url" --auto
+          echo "PR: $url" >> "$GITHUB_STEP_SUMMARY"

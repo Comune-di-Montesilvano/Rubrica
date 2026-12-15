@@ -31,6 +31,10 @@ deploy (Portainer) ──► verify-images (VERIFY_IMAGES=true) → rubrica part
 runtime ──► non-root · cap_drop ALL · no-new-privileges · read_only + tmpfs /tmp, volume /data
 ```
 
+**Immagini base fissate per digest**: il rebuild (`pull: true`) non le aggiorna, e
+Dependabot propone un digest nuovo solo dopo 30 giorni. `security-autofix.yml` lo aggiorna
+subito quando serve alla sicurezza (Go della libreria standard, CVE OS della base).
+
 **Patch di sicurezza automatiche**: Dependabot (giornaliero, attesa 30 giorni, 60 per le
 major; security updates subito) apre le PR → `dependabot-automerge.yml` attiva l'auto-merge (non le major) →
 merge queue con tutti i check → il merge su main è causa a del rebuild delle 04:30 → nuova
@@ -49,6 +53,7 @@ correggono solo ricompilando) sono cause b/c dello stesso rebuild, anche senza c
 | `scorecard.yml` | push main, settimanale | OpenSSF Scorecard |
 | `trivy-version-check.yml` | lunedì | PR di aggiornamento di Trivy (fissato a `v0.77.0`), dopo 30 giorni, mai auto-merge |
 | `playwright-version-check.yml` | lunedì | PR che aggiorna insieme `@playwright/test` e l'immagine Playwright (digest da MCR), dopo 30 giorni, auto-merge |
+| `security-autofix.yml` | 02:30 UTC, Sicurezza fallita su main, dispatch (`dry_run`) | PR unica con auto-merge: moduli Go di govulncheck alla versione corretta più bassa (≥ 48h, `scripts/ci/autofix`), digest di `golang` se la libreria standard ha advisory, digest delle basi runtime se riduce le CVE OS con fix (`scripts/ci/base-images.sh`) |
 | `requeue-green-prs.yml` | fine di Test/Sicurezza su PR, ogni ora, dispatch | accoda le PR con auto-merge attivo, check verdi, `CLEAN` ma fuori coda (disattiva + riattiva l'auto-merge, token App); selezione in `scripts/ci/requeue-select.jq` |
 | `ghcr-cleanup.yml` | domenica | rimuove digest orfani e firme di immagini cancellate; tiene 30 `latest-YYYYMMDD` |
 
@@ -64,7 +69,7 @@ una segnalazione**.
 | golang, alpine, distroless (tag + digest) | `Dockerfile`, `Dockerfile.remota`; il `FROM golang` è anche la Go della CI | Dependabot `docker /` |
 | cosign (`verify-images`) | `docker-compose.yml`; `scripts/verify-images.sh` lo legge da lì (`COSIGN_IMAGE` per usarlo senza checkout) | Dependabot `docker-compose /` |
 | Action | `uses: …@<sha> # vX` | Dependabot `github-actions` |
-| Trivy | `version:` in `release.yml` e `security.yml` | `trivy-version-check.yml` (PR, mai auto-merge) |
+| Trivy | `version:` in `release.yml`, `security.yml`, `security-autofix.yml` | `trivy-version-check.yml` (PR, mai auto-merge) |
 | Playwright (`@playwright/test` + `PW_IMAGE` di `e2e/run.sh`) | `e2e/package.json`, `e2e/run.sh` | `playwright-version-check.yml` (PR con i due allineati, auto-merge: la PR passa dal job `e2e`) |
 | Pacchetti e2e (axe-core) | `e2e/package.json` / lockfile | Dependabot `npm /e2e` |
 | Go del finto AD | nessuna: `GO_IMAGE` = `FROM golang` del `Dockerfile` | — |
@@ -111,13 +116,10 @@ Un caso trovato va lasciato in `testdata/fuzz/` come regressione.
 
 ## Gap residui
 
-1. **Autofix** delle vulnerabilità con versione corretta quando Dependabot non apre la PR
-   (govulncheck → `go get` del modulo alla versione corretta più bassa con età minima,
-   `scripts/ci/gh-commit.sh` per il commit verificato, merge queue).
-2. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
-3. **Review da una seconda persona** (0 approvazioni: chi controlla l'account del maintainer
+1. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
+2. **Review da una seconda persona** (0 approvazioni: chi controlla l'account del maintainer
    porta codice in produzione, firmato). Mitigazione: passkey/chiave hardware, secondo
    maintainer appena possibile. Scorecard `CodeReview` resta basso finché è così.
-4. Badge OpenSSF Best Practices (registrazione su bestpractices.dev, Scorecard
+3. Badge OpenSSF Best Practices (registrazione su bestpractices.dev, Scorecard
    `CIIBestPractices`).
-5. SLSA livello 3 (build in un workflow riutilizzabile isolato dalla firma), come ComunicaPA.
+4. SLSA livello 3 (build in un workflow riutilizzabile isolato dalla firma), come ComunicaPA.
