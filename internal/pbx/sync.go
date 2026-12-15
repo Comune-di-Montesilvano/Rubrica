@@ -16,6 +16,8 @@ const (
 	PBXURLConfigKey  = "pbx_url"
 	PBXUserConfigKey = "pbx_user"
 	PBXPassConfigKey = "pbx_pass"
+	// Impronta SHA-256 del certificato TLS del centralino (pinning, vedi NewClient).
+	PBXTLSPinConfigKey = "pbx_tls_pin"
 
 	filterExcludeUnnamedConfigKey        = "pbx_exclude_unnamed"
 	filterExcludeInactiveGroupsConfigKey = "pbx_exclude_inactive_groups"
@@ -361,9 +363,17 @@ func SyncPBX(db *database.DB, onPhase func(phase string)) (SyncResult, error) {
 	log.Printf("[PBX] Starting PBX sync...")
 
 	onPhase("Accesso al centralino...")
-	client := NewClient(url)
+	pin, _ := db.GetConfig(PBXTLSPinConfigKey)
+	client := NewClient(url, pin)
 	if err := client.Login(user, pass); err != nil {
 		return SyncResult{}, fmt.Errorf("pbx login failed: %w", err)
+	}
+	// Primo login riuscito in HTTPS: il certificato visto diventa quello fissato.
+	if seen := client.SeenFingerprint(); pin == "" && seen != "" {
+		if err := db.SetConfig(PBXTLSPinConfigKey, seen); err != nil {
+			return SyncResult{}, fmt.Errorf("pbx: salvataggio impronta certificato: %w", err)
+		}
+		log.Printf("[PBX] Certificato TLS del centralino fissato: sha256 %s", seen)
 	}
 
 	onPhase("Recupero interni...")

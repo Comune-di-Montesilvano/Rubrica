@@ -41,7 +41,7 @@ func main() {
 	}
 	log.Printf("interni già in dominio (esclusi dai peers PBX): %d", len(inDomain))
 
-	client := pbx.NewClient(pbxURL)
+	client := pbx.NewClient(pbxURL, "") // prova manuale: primo certificato accettato
 	if err := client.Login(pbxUser, pbxPass); err != nil {
 		log.Fatalf("login PBX: %v", err)
 	}

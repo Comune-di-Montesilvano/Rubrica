@@ -16,7 +16,7 @@ func TestLiveViVo(t *testing.T) {
 	if url == "" {
 		t.Skip("PBX_LIVE_URL non impostata: test sul centralino reale saltato")
 	}
-	c := NewClient(url)
+	c := NewClient(url, "")
 	if err := c.Login(os.Getenv("PBX_LIVE_USER"), os.Getenv("PBX_LIVE_PASS")); err != nil {
 		t.Fatalf("login: %v", err)
 	}

@@ -56,6 +56,15 @@ correggono solo ricompilando) sono cause b/c dello stesso rebuild, anche senza c
   In locale: `go tool -modfile=tools/go.mod govulncheck ./...` (stesso per `staticcheck`).
 - Immagini base per digest (`FROM image:tag@sha256:…`), Action per SHA.
 
+## Fuzzing
+
+Fuzz test Go nativi sulle funzioni che trattano input non fidato: `FuzzParseFilter` e
+`FuzzEscapeDNValue` (`internal/ldapserver`, richieste dei telefoni), `FuzzS`
+(`internal/logsafe`). In CI girano come test normali sui seed e sul corpus di
+`testdata/fuzz/`; per cercare casi nuovi:
+`go test ./internal/ldapserver/ -run XXX -fuzz '^FuzzParseFilter$' -fuzztime 60s`.
+Un caso trovato va lasciato in `testdata/fuzz/` come regressione.
+
 ## Eccezioni
 
 - `.trivyignore.yaml`: per ID e limitate per percorso, con `statement`. Oggi vuoto.

@@ -592,3 +592,20 @@ func TestErroriLoginSenza4xx(t *testing.T) {
 		}
 	}
 }
+
+func TestDerivePassword(t *testing.T) {
+	salt := []byte("0123456789abcdef")
+	a := derivePassword("segreta", salt)
+	if len(a) != 32 {
+		t.Fatalf("lunghezza %d, attesa 32", len(a))
+	}
+	if string(a) != string(derivePassword("segreta", salt)) {
+		t.Error("stessa password e salt: derivazioni diverse")
+	}
+	if string(a) == string(derivePassword("segreta!", salt)) {
+		t.Error("password diverse: stessa derivazione")
+	}
+	if string(a) == string(derivePassword("segreta", []byte("fedcba9876543210"))) {
+		t.Error("salt diversi: stessa derivazione")
+	}
+}

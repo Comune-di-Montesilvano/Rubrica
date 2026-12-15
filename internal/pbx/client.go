@@ -6,8 +6,11 @@
 package pbx
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -17,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -43,22 +47,67 @@ type CallGroup struct {
 type Client struct {
 	baseURL string
 	http    *http.Client
+	pin     string
+
+	mu   sync.Mutex
+	seen string
 }
 
-// NewClient crea un client per il centralino a baseURL (es.
-// "https://192.0.2.10"). Il certificato TLS è tipicamente self-signed
-// (dispositivo su IP privato) — la verifica è disabilitata di proposito.
-func NewClient(baseURL string) *Client {
+// PinMismatchError: il centralino presenta un certificato diverso da quello fissato.
+type PinMismatchError struct{ Want, Got string }
+
+func (e *PinMismatchError) Error() string {
+	return fmt.Sprintf("certificato TLS del centralino cambiato (atteso %s, ricevuto %s): se il cambio e' legittimo, in /admin/pbx spuntare \"Accetta di nuovo il certificato\" e salvare", e.Want, e.Got)
+}
+
+// Fingerprint e' l'impronta SHA-256 (hex minuscolo) di un certificato DER.
+func Fingerprint(der []byte) string {
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
+}
+
+// NewClient crea un client per il centralino a baseURL (es. "https://192.0.2.10").
+// Il certificato TLS del ViVo e' self-signed su IP privato: non c'e' una catena CA da
+// verificare. Al suo posto c'e' il pinning: con pin non vuoto (impronta SHA-256 da
+// Fingerprint) la connessione e' rifiutata se il certificato e' un altro; con pin vuoto
+// la prima connessione lo accetta e SeenFingerprint ne restituisce l'impronta, che il
+// sync salva (trust on first use).
+func NewClient(baseURL, pin string) *Client {
 	jar, _ := cookiejar.New(nil)
-	return &Client{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		http: &http.Client{
-			Jar: jar,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	c := &Client{baseURL: strings.TrimRight(baseURL, "/"), pin: strings.ToLower(strings.TrimSpace(pin))}
+	c.http = &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				// Nessuna catena CA (self-signed): la verifica e' il pinning di VerifyConnection.
+				InsecureSkipVerify: true,
+				VerifyConnection:   c.verifyPin,
 			},
 		},
 	}
+	return c
+}
+
+func (c *Client) verifyPin(cs tls.ConnectionState) error {
+	if len(cs.PeerCertificates) == 0 {
+		return errors.New("il centralino non ha presentato un certificato TLS")
+	}
+	fp := Fingerprint(cs.PeerCertificates[0].Raw)
+	c.mu.Lock()
+	c.seen = fp
+	c.mu.Unlock()
+	if c.pin != "" && fp != c.pin {
+		return &PinMismatchError{Want: c.pin, Got: fp}
+	}
+	return nil
+}
+
+// SeenFingerprint e' l'impronta del certificato dell'ultima connessione TLS ("" se il
+// centralino e' in HTTP o non e' stato ancora contattato).
+func (c *Client) SeenFingerprint() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.seen
 }
 
 // Login autentica la sessione. Va chiamato prima di FetchPeers/FetchCallGroups.
@@ -172,12 +221,12 @@ func (c *Client) FetchCallGroups() ([]CallGroup, error) {
 // Regex sulla struttura HTML della tabella callgroups. Fragile per natura
 // (screen-scraping): se il centralino cambia versione/markup va rivista.
 var (
-	rowRe     = regexp.MustCompile(`(?s)<tr class="vivo_rowColor\d".*?</tr>`)
-	cgidRe    = regexp.MustCompile(`name="cgid\[\]"\s*\n?\s*value="(\d+)"`)
+	rowRe  = regexp.MustCompile(`(?s)<tr class="vivo_rowColor\d".*?</tr>`)
+	cgidRe = regexp.MustCompile(`name="cgid\[\]"\s*\n?\s*value="(\d+)"`)
 	// (?s)+non-greedy: il contenuto cella può includere tag innestati (es.
 	// "SIP/740<br />SIP/741" per più membri) — sipRe estrae comunque solo
 	// gli interni dal testo catturato, ignorando i tag di mezzo.
-	cellsRe = regexp.MustCompile(`(?s)editCallGroup\('\d+'\)">(.*?)</td>`)
+	cellsRe   = regexp.MustCompile(`(?s)editCallGroup\('\d+'\)">(.*?)</td>`)
 	sipRe     = regexp.MustCompile(`SIP/(\d+)`)
 	enabledRe = regexp.MustCompile(`/(on|off)\.gif`)
 )

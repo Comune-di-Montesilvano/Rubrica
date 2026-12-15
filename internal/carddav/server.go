@@ -2,6 +2,7 @@ package carddav
 
 import (
 	"fmt"
+	"github.com/Comune-di-Montesilvano/Rubrica/internal/logsafe"
 	"io"
 	"log"
 	"net/http"
@@ -62,24 +63,24 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		log.Printf("[CARDDAV] Auth attempt for user: %s", username)
+		log.Printf("[CARDDAV] Auth attempt for user: %s", logsafe.S(username))
 
 		isAuth, _, err := ldap.Authenticate(username, password, s.cfg)
 		if err != nil {
-			log.Printf("[CARDDAV] Auth error for user %s: %v", username, err)
+			log.Printf("[CARDDAV] Auth error for user %s: %s", logsafe.S(username), logsafe.E(err))
 			w.Header().Set("WWW-Authenticate", `Basic realm="Rubrica CardDAV"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 
 		if !isAuth {
-			log.Printf("[CARDDAV] Auth failed for user %s", username)
+			log.Printf("[CARDDAV] Auth failed for user %s", logsafe.S(username))
 			w.Header().Set("WWW-Authenticate", `Basic realm="Rubrica CardDAV"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 
-		log.Printf("[CARDDAV] Auth successful for user %s", username)
+		log.Printf("[CARDDAV] Auth successful for user %s", logsafe.S(username))
 		next(w, r)
 	}
 }
@@ -94,7 +95,7 @@ func (s *Server) handleOptions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePropFind(w http.ResponseWriter, r *http.Request) {
 	book := s.getRequestedBook(r)
 	collectionPath := s.collectionPath(book)
-	log.Printf("[CARDDAV] PROPFIND request - Book: %s, Method: %s, Depth: %s, Content-Type: %s", book, r.Method, r.Header.Get("Depth"), r.Header.Get("Content-Type"))
+	log.Printf("[CARDDAV] PROPFIND request - Book: %s, Method: %s, Depth: %s, Content-Type: %s", logsafe.S(book), logsafe.S(r.Method), logsafe.S(r.Header.Get("Depth")), logsafe.S(r.Header.Get("Content-Type")))
 
 	// Return address book collection
 	contacts, err := s.db.ListAllContacts(1000, 0)
@@ -105,7 +106,7 @@ func (s *Server) handlePropFind(w http.ResponseWriter, r *http.Request) {
 	}
 	contacts, ok, err := s.contactsForBook(book, contacts)
 	if err != nil {
-		log.Printf("[CARDDAV] Failed to filter book %s: %v", book, err)
+		log.Printf("[CARDDAV] Failed to filter book %s: %s", logsafe.S(book), logsafe.E(err))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -114,7 +115,7 @@ func (s *Server) handlePropFind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[CARDDAV] PROPFIND returning %d contacts for book %s", len(contacts), book)
+	log.Printf("[CARDDAV] PROPFIND returning %d contacts for book %s", len(contacts), logsafe.S(book))
 
 	// Build XML manually for RFC 6352 compliance
 	var sb strings.Builder
@@ -167,12 +168,12 @@ func (s *Server) handlePropFind(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	// REPORT is used for advanced queries
 	book := s.getRequestedBook(r)
-	log.Printf("[CARDDAV] REPORT request received for book: %s", book)
+	log.Printf("[CARDDAV] REPORT request received for book: %s", logsafe.S(book))
 
 	// Read the request body to see what Thunderbird is asking for
 	body, err := io.ReadAll(r.Body)
 	if err == nil && len(body) > 0 {
-		log.Printf("[CARDDAV] REPORT body: %s", string(body)[:min(len(body), 500)])
+		log.Printf("[CARDDAV] REPORT body: %s", logsafe.S(string(body)[:min(len(body), 500)]))
 	}
 
 	// For now, return all contacts with full vCard data inline
@@ -196,7 +197,7 @@ func (s *Server) handleReportWithVCards(w http.ResponseWriter, r *http.Request, 
 	}
 	contacts, ok, err := s.contactsForBook(book, contacts)
 	if err != nil {
-		log.Printf("[CARDDAV] Failed to filter book %s: %v", book, err)
+		log.Printf("[CARDDAV] Failed to filter book %s: %s", logsafe.S(book), logsafe.E(err))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -205,7 +206,7 @@ func (s *Server) handleReportWithVCards(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	log.Printf("[CARDDAV] REPORT returning %d contacts with vCard data for book %s", len(contacts), book)
+	log.Printf("[CARDDAV] REPORT returning %d contacts with vCard data for book %s", len(contacts), logsafe.S(book))
 
 	// Build XML manually for RFC 6352 compliance with vCard data inline
 	var sb strings.Builder
@@ -257,17 +258,17 @@ func (s *Server) handleGetVCard(w http.ResponseWriter, r *http.Request) {
 	uid := vars["uid"]
 	book := s.getRequestedBook(r)
 
-	log.Printf("[CARDDAV] GET request for contact: %s (book: %s)", uid, book)
+	log.Printf("[CARDDAV] GET request for contact: %s (book: %s)", logsafe.S(uid), logsafe.S(book))
 
 	contact, err := s.db.GetContact(uid)
 	if err != nil {
-		log.Printf("[CARDDAV] Failed to get contact %s: %v", uid, err)
+		log.Printf("[CARDDAV] Failed to get contact %s: %s", logsafe.S(uid), logsafe.E(err))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 
 	if contact == nil {
-		log.Printf("[CARDDAV] Contact not found: %s", uid)
+		log.Printf("[CARDDAV] Contact not found: %s", logsafe.S(uid))
 		http.NotFound(w, r)
 		return
 	}
@@ -275,7 +276,7 @@ func (s *Server) handleGetVCard(w http.ResponseWriter, r *http.Request) {
 	// Anche il GET diretto di una vCard rispetta la rubrica richiesta.
 	in, ok, err := s.contactInBook(contact, book)
 	if err != nil || !ok || !in {
-		log.Printf("[CARDDAV] Contact %s not in book %s", uid, book)
+		log.Printf("[CARDDAV] Contact %s not in book %s", logsafe.S(uid), logsafe.S(book))
 		http.NotFound(w, r)
 		return
 	}
@@ -283,7 +284,7 @@ func (s *Server) handleGetVCard(w http.ResponseWriter, r *http.Request) {
 	// Get groups for this contact
 	groups, err := s.db.GetContactGroups(contact.ID)
 	if err != nil {
-		log.Printf("[CARDDAV] Failed to get groups for contact %s: %v", uid, err)
+		log.Printf("[CARDDAV] Failed to get groups for contact %s: %s", logsafe.S(uid), logsafe.E(err))
 		groups = []*database.GroupNumber{} // Continue without groups
 	}
 
