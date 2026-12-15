@@ -1,0 +1,98 @@
+{
+  "baseDN": "dc=comune,dc=test",
+  "service": {
+    "dn": "CN=svc-rubrica,OU=Servizi,DC=comune,DC=test",
+    "password": "e2e-servizio-non-segreta"
+  },
+  "users": [
+    {
+      "dn": "CN=Mario Rossi,OU=Tecnico,OU=Utenti,DC=comune,DC=test",
+      "password": "e2e-mario-non-segreta",
+      "attrs": {
+        "objectClass": ["top", "person", "organizationalPerson", "user"],
+        "objectCategory": ["person"],
+        "sAMAccountName": ["mario.rossi"],
+        "userPrincipalName": ["mario.rossi@comune.test"],
+        "displayName": ["Mario Rossi"],
+        "cn": ["Mario Rossi"],
+        "mail": ["mario.rossi@comune.test"],
+        "telephoneNumber": ["501"],
+        "physicalDeliveryOfficeName": ["Ufficio Tecnico"],
+        "title": ["Istruttore tecnico"],
+        "ou": ["Tecnico"],
+        "userAccountControl": ["512"]
+      }
+    },
+    {
+      "dn": "CN=Giulia Bianchi,OU=Ragioneria,OU=Utenti,DC=comune,DC=test",
+      "password": "e2e-giulia-non-segreta",
+      "attrs": {
+        "objectClass": ["top", "person", "organizationalPerson", "user"],
+        "objectCategory": ["person"],
+        "sAMAccountName": ["giulia.bianchi"],
+        "userPrincipalName": ["giulia.bianchi@comune.test"],
+        "displayName": ["Giulia Bianchi"],
+        "cn": ["Giulia Bianchi"],
+        "mail": ["giulia.bianchi@comune.test"],
+        "telephoneNumber": ["502"],
+        "physicalDeliveryOfficeName": ["Ragioneria"],
+        "ou": ["Ragioneria"],
+        "userAccountControl": ["512"]
+      }
+    },
+    {
+      "dn": "CN=Anna D'Alessandro,OU=Tecnico,OU=Utenti,DC=comune,DC=test",
+      "password": "e2e-anna-non-segreta",
+      "attrs": {
+        "objectClass": ["top", "person", "organizationalPerson", "user"],
+        "objectCategory": ["person"],
+        "sAMAccountName": ["anna.dalessandro"],
+        "userPrincipalName": ["anna.dalessandro@comune.test"],
+        "displayName": ["Anna D'Alessandro"],
+        "cn": ["Anna D'Alessandro"],
+        "mail": ["anna.dalessandro@comune.test"],
+        "telephoneNumber": ["504"],
+        "physicalDeliveryOfficeName": ["Protezione Civile"],
+        "ou": ["Tecnico"],
+        "userAccountControl": ["512"]
+      }
+    },
+    {
+      "dn": "CN=Luca Verdi,OU=Ragioneria,OU=Utenti,DC=comune,DC=test",
+      "password": "e2e-luca-non-segreta",
+      "attrs": {
+        "objectClass": ["top", "person", "organizationalPerson", "user"],
+        "objectCategory": ["person"],
+        "sAMAccountName": ["luca.verdi"],
+        "userPrincipalName": ["luca.verdi@comune.test"],
+        "displayName": ["Luca Verdi"],
+        "cn": ["Luca Verdi"],
+        "mail": ["luca.verdi@comune.test"],
+        "telephoneNumber": ["503"],
+        "physicalDeliveryOfficeName": ["Ragioneria"],
+        "ou": ["Ragioneria"],
+        "userAccountControl": ["514"]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "dn": "CN=GG_Tecnici,OU=Gruppi,DC=comune,DC=test",
+      "members": [
+        "CN=Mario Rossi,OU=Tecnico,OU=Utenti,DC=comune,DC=test",
+        "CN=GG_ProtezioneCivile,OU=Gruppi,DC=comune,DC=test"
+      ]
+    },
+    {
+      "dn": "CN=GG_ProtezioneCivile,OU=Gruppi,DC=comune,DC=test",
+      "members": ["CN=Anna D'Alessandro,OU=Tecnico,OU=Utenti,DC=comune,DC=test"]
+    },
+    {
+      "dn": "CN=GG_Ragioneria,OU=Gruppi,DC=comune,DC=test",
+      "members": [
+        "CN=Giulia Bianchi,OU=Ragioneria,OU=Utenti,DC=comune,DC=test",
+        "CN=Luca Verdi,OU=Ragioneria,OU=Utenti,DC=comune,DC=test"
+      ]
+    }
+  ]
+}

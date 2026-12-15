@@ -1,0 +1,37 @@
+# Overlay E2E sullo stack di PRODUZIONE (docker-compose.yml + docker-compose.remota.yml):
+# aggiunge solo il finto AD. Mai da solo e mai con un progetto di produzione:
+#   docker compose -f docker-compose.yml -f docker-compose.remota.yml -f e2e/docker-compose.e2e.yml \
+#     -p e2e --env-file e2e/.env.e2e up -d
+# L'env file lo genera e2e/run.sh (secret random, LDAP_HOST=fakead). Dettagli in e2e/README.md.
+services:
+  fakead:
+    build:
+      # Path relativi alla cartella del primo file compose (radice del repo).
+      context: .
+      dockerfile: e2e/Dockerfile.fakead
+      args:
+        GO_IMAGE: ${GO_IMAGE:?GO_IMAGE dal FROM golang del Dockerfile (e2e/run.sh)}
+    image: rubrica-e2e-fakead:local
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["-addr", ":3389", "-dir", "/etc/fakead/directory.json"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/fakead", "-healthcheck", "-addr", "127.0.0.1:3389"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Porte solo su loopback: lo stack di prova ha utenti e password note (fixture).
+  # !override sostituisce la lista porte del compose base.
+  rubrica:
+    ports: !override
+      - "127.0.0.1:${SERVER_PORT:?}:${SERVER_PORT:?}"
+      - "127.0.0.1:${LDAP_SERVER_PORT:?}:${LDAP_SERVER_PORT:?}"
+    depends_on:
+      fakead:
+        condition: service_healthy
+
+  rubrica-remota:
+    ports: !override
+      - "127.0.0.1:${REMOTA_PORT:?}:${REMOTA_PORT:?}"

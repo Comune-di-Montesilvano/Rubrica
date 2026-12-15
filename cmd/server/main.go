@@ -780,6 +780,15 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		locale := i18n.ResolveLocale(r)
 		data := map[string]interface{}{
 			"Messages": i18n.GetMessages(locale),
+			"Locale":   locale,
+		}
+		// Esito del POST (redirect con ?error=): senza messaggio una password
+		// sbagliata sembrava un ricaricamento della pagina.
+		switch r.URL.Query().Get("error") {
+		case "1":
+			data["Error"] = "login_error_invalid"
+		case "2":
+			data["Error"] = "login_error_not_admin"
 		}
 		templates.ExecuteTemplate(w, "login.html", data)
 		return

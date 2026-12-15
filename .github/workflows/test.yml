@@ -79,6 +79,19 @@ jobs:
       - name: Test gate di sicurezza
         run: bash scripts/ci/test/gates.sh
 
+      # @playwright/test e l'immagine Playwright di e2e/run.sh devono avere la stessa versione
+      # (browser e libreria vanno in coppia): playwright-version-check.yml li aggiorna insieme,
+      # Dependabot ignora @playwright/test.
+      - name: Versione Playwright allineata (package.json e run.sh)
+        run: |
+          pkg=$(jq -r '.devDependencies["@playwright/test"]' e2e/package.json)
+          img=$(sed -nE 's#^PW_IMAGE="[^"]*/playwright:v([0-9]+\.[0-9]+\.[0-9]+)-.*#\1#p' e2e/run.sh)
+          if [ "$pkg" != "$img" ]; then
+            echo "::error file=e2e/run.sh::@playwright/test ($pkg) e PW_IMAGE ($img) non allineati"
+            exit 1
+          fi
+          echo "Playwright $pkg"
+
       - name: Upload copertura
         if: ${{ !cancelled() && github.event_name == 'merge_group' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -86,4 +99,43 @@ jobs:
           name: coverage-${{ github.run_id }}
           path: coverage.out
           retention-days: 7
+          if-no-files-found: ignore
+
+  # E2E Playwright sullo stack di produzione (i due compose) con il finto AD (e2e/run.sh), con
+  # immagini costruite da questo commit. Il check `e2e` e' richiesto dal ruleset di main.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Tag locale `e2e`: run.sh lo passa al compose con PULL_POLICY=missing (nessun pull).
+      - name: Build immagini
+        run: |
+          set -euo pipefail
+          docker build -q --build-arg VERSION=e2e -t ghcr.io/comune-di-montesilvano/rubrica:e2e .
+          docker build -q --build-arg VERSION=e2e -f Dockerfile.remota -t ghcr.io/comune-di-montesilvano/rubrica-remota:e2e .
+
+      - name: E2E Playwright
+        env:
+          IMAGE_TAG: e2e
+        run: bash e2e/run.sh
+
+      # Solo su fallimento: trace e screenshot contengono la password della remota del run
+      # (casuale, valida solo per questo stack).
+      - name: Upload report e2e
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report-${{ github.run_id }}
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 3
           if-no-files-found: ignore

@@ -28,6 +28,27 @@ updates:
       prefix: chore
       include: scope
 
+  # Pacchetto e2e (e2e/package.json: axe-core). @playwright/test va aggiornato INSIEME
+  # all'immagine PW_IMAGE di e2e/run.sh (shell, invisibile a Dependabot): lo fa
+  # playwright-version-check.yml; test.yml fallisce se i due sono diversi.
+  - package-ecosystem: npm
+    directory: "/e2e"
+    schedule:
+      interval: daily
+      time: "01:00"
+      timezone: Europe/Rome
+    cooldown:
+      default-days: 30
+      semver-major-days: 60
+    ignore:
+      - dependency-name: "@playwright/test"
+    groups:
+      e2e-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
   # Dockerfile e Dockerfile.remota: tag e digest delle immagini base (golang, alpine,
   # distroless). Il FROM golang e' anche la versione Go della CI.
   - package-ecosystem: docker

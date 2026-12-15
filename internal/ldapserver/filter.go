@@ -10,31 +10,41 @@ import (
 // Filter valuta un filtro LDAP già compilato su una entry.
 type Filter func(e *Entry) bool
 
+// ExtensibleMatch valuta un filtro extensible (attr:rule:=value) su una entry.
+type ExtensibleMatch func(e *Entry, attr, rule, value string) bool
+
 // ParseFilter compila un filtro LDAP testuale (RFC 4515) in un predicato.
 // Supportati: &, |, !, uguaglianza, substring, presenza — confronto
 // case-insensitive (Unicode) sui valori. Gli altri tipi (>=, <=, ~=,
 // extensible) non matchano mai: un telefono non li usa, e rispondere "nessun
 // risultato" è più sicuro che un errore di protocollo.
 func ParseFilter(s string) (Filter, error) {
+	return ParseFilterExt(s, nil)
+}
+
+// ParseFilterExt è ParseFilter con i filtri extensible valutati da ext (nil:
+// non matchano mai). Usato dal finto AD degli e2e (internal/fakead) per la
+// regola LDAP_MATCHING_RULE_IN_CHAIN; il server dei telefoni non lo usa.
+func ParseFilterExt(s string, ext ExtensibleMatch) (Filter, error) {
 	p, err := ldap.CompileFilter(s)
 	if err != nil {
 		return nil, err
 	}
-	return func(e *Entry) bool { return matchPacket(p, e) }, nil
+	return func(e *Entry) bool { return matchPacket(p, e, ext) }, nil
 }
 
-func matchPacket(p *ber.Packet, e *Entry) bool {
+func matchPacket(p *ber.Packet, e *Entry, ext ExtensibleMatch) bool {
 	switch p.Tag {
 	case ldap.FilterAnd:
 		for _, c := range p.Children {
-			if !matchPacket(c, e) {
+			if !matchPacket(c, e, ext) {
 				return false
 			}
 		}
 		return true
 	case ldap.FilterOr:
 		for _, c := range p.Children {
-			if matchPacket(c, e) {
+			if matchPacket(c, e, ext) {
 				return true
 			}
 		}
@@ -43,7 +53,7 @@ func matchPacket(p *ber.Packet, e *Entry) bool {
 		if len(p.Children) != 1 {
 			return false
 		}
-		return !matchPacket(p.Children[0], e)
+		return !matchPacket(p.Children[0], e, ext)
 	case ldap.FilterEqualityMatch:
 		if len(p.Children) != 2 {
 			return false
@@ -67,6 +77,22 @@ func matchPacket(p *ber.Packet, e *Entry) bool {
 		return false
 	case ldap.FilterPresent:
 		return len(e.Get(packetString(p))) > 0
+	case ldap.FilterExtensibleMatch:
+		if ext == nil {
+			return false
+		}
+		var attr, rule, value string
+		for _, c := range p.Children {
+			switch c.Tag {
+			case ldap.MatchingRuleAssertionMatchingRule:
+				rule = packetString(c)
+			case ldap.MatchingRuleAssertionType:
+				attr = packetString(c)
+			case ldap.MatchingRuleAssertionMatchValue:
+				value = packetString(c)
+			}
+		}
+		return ext(e, attr, rule, value)
 	default:
 		return false
 	}
