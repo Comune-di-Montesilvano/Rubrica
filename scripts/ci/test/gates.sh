@@ -38,4 +38,14 @@ expect 2 "base non valida: errore, mai verde" --format govulncheck --head $F/gov
 expect 2 "file assente: errore" --format trivy --head $F/nessuno.json --base-empty
 expect 2 "formato sconosciuto: errore" --format npm --head $F/trivy-clean.json --base-empty
 
+# Selettore del requeue (scripts/ci/requeue-select.jq): accoda 1 e 7, tiene 2 come gia' in coda;
+# scarta senza auto-merge (3), non CLEAN (4), check non verdi (5), 2 uscite per check falliti (6).
+got=$(jq -c -f ../requeue-select.jq $F/requeue-prs.json)
+if [[ "$got" == '{"queued":[2],"requeue":[1,7]}' ]]; then
+  echo "ok   requeue: selezione PR da accodare"
+else
+  echo "FAIL requeue: $got"
+  fail=1
+fi
+
 exit $fail

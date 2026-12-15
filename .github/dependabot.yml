@@ -2,11 +2,11 @@ version: 2
 # Ogni ecosistema: minor+patch raggruppate in una sola PR, mergiata in automatico dalla merge
 # queue (dependabot-automerge.yml) se i check richiesti sono verdi; le major restano PR
 # singole, aperte come promemoria per l'upgrade manuale.
-# Controllo giornaliero con cooldown di 7 giorni: una versione appena pubblicata, anche
-# compromessa e ritirata dopo qualche giorno, non entra in automatico. Major a 14 giorni solo
-# per gomod (docker, docker-compose e github-actions non supportano semver-major-days).
-# Il cooldown non si applica ai Dependabot security updates (attivi sul repo): le correzioni
-# di advisory arrivano subito. Giro alle 01:00 cosi' l'auto-merge finisce prima del rebuild
+# Controllo giornaliero con attesa di 30 giorni (60 per le major) per ogni aggiornamento non
+# urgente, come ComunicaPA (#540): una versione compromessa di solito viene ritirata entro
+# giorni. docker, docker-compose e github-actions supportano solo default-days (le loro major
+# restano comunque manuali). L'attesa non vale per i Dependabot security updates (attivi sul
+# repo): le correzioni di advisory arrivano subito. Giro alle 01:00 cosi' l'auto-merge finisce prima del rebuild
 # giornaliero di latest (release.yml, 04:30 UTC).
 updates:
   # Moduli dell'app e tool della CI (tools/go.mod: govulncheck, staticcheck).
@@ -19,8 +19,8 @@ updates:
       time: "01:00"
       timezone: Europe/Rome
     cooldown:
-      default-days: 7
-      semver-major-days: 14
+      default-days: 30
+      semver-major-days: 60
     groups:
       gomod-minor-patch:
         update-types: [minor, patch]
@@ -37,7 +37,7 @@ updates:
       time: "01:00"
       timezone: Europe/Rome
     cooldown:
-      default-days: 7
+      default-days: 30
     groups:
       docker-minor-patch:
         update-types: [minor, patch]
@@ -53,7 +53,7 @@ updates:
       time: "01:00"
       timezone: Europe/Rome
     cooldown:
-      default-days: 7
+      default-days: 30
     groups:
       compose-minor-patch:
         update-types: [minor, patch]
@@ -68,7 +68,7 @@ updates:
       time: "01:00"
       timezone: Europe/Rome
     cooldown:
-      default-days: 7
+      default-days: 30
     groups:
       actions-minor-patch:
         update-types: [minor, patch]

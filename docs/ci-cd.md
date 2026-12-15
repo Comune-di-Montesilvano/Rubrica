@@ -29,8 +29,8 @@ deploy (Portainer) ──► verify-images (VERIFY_IMAGES=true) → rubrica part
 runtime ──► non-root · cap_drop ALL · no-new-privileges · read_only + tmpfs /tmp, volume /data
 ```
 
-**Patch di sicurezza automatiche**: Dependabot (giornaliero, cooldown 7 giorni, security
-updates subito) apre le PR → `dependabot-automerge.yml` attiva l'auto-merge (non le major) →
+**Patch di sicurezza automatiche**: Dependabot (giornaliero, attesa 30 giorni, 60 per le
+major; security updates subito) apre le PR → `dependabot-automerge.yml` attiva l'auto-merge (non le major) →
 merge queue con tutti i check → il merge su main è causa a del rebuild delle 04:30 → nuova
 `latest` firmata e provata. Le patch di Alpine e le CVE della libreria standard Go (che si
 correggono solo ricompilando) sono cause b/c dello stesso rebuild, anche senza commit.
@@ -45,16 +45,27 @@ correggono solo ricompilando) sono cause b/c dello stesso rebuild, anche senza c
 | `dependabot-automerge.yml` | PR Dependabot | auto-merge minor/patch/digest con token della GitHub App; major manuali |
 | `security-alerts.yml` | 06:00, push main | issue con gli alert code scanning high/critical aperti su main; non è un required check |
 | `scorecard.yml` | push main, settimanale | OpenSSF Scorecard |
-| `trivy-version-check.yml` | lunedì | PR di aggiornamento di Trivy (fissato a `v0.77.0`), dopo 3 giorni, mai auto-merge |
+| `trivy-version-check.yml` | lunedì | PR di aggiornamento di Trivy (fissato a `v0.77.0`), dopo 30 giorni, mai auto-merge |
+| `requeue-green-prs.yml` | fine di Test/Sicurezza su PR, ogni ora, dispatch | accoda le PR con auto-merge attivo, check verdi, `CLEAN` ma fuori coda (disattiva + riattiva l'auto-merge, token App); selezione in `scripts/ci/requeue-select.jq` |
 | `ghcr-cleanup.yml` | domenica | rimuove digest orfani e firme di immagini cancellate; tiene 30 `latest-YYYYMMDD` |
 
-## Tool fissati
+## Versioni fissate
 
-- Trivy: `version:` nei workflow (`trivy-version-check.yml` propone gli aggiornamenti).
-- govulncheck e staticcheck: direttiva `tool` di [`tools/go.mod`](../tools/go.mod), modulo
-  separato per non sporcare `go.mod` dell'app; Dependabot li aggiorna (`/tools`).
-  In locale: `go tool -modfile=tools/go.mod govulncheck ./...` (stesso per `staticcheck`).
-- Immagini base per digest (`FROM image:tag@sha256:…`), Action per SHA.
+Regola (da ComunicaPA #541): **ogni versione fissata ha un aggiornamento automatico o almeno
+una segnalazione**.
+
+| Cosa | Dove | Chi la aggiorna |
+|---|---|---|
+| Moduli Go dell'app | `go.mod` / `go.sum` | Dependabot `gomod /` |
+| govulncheck, staticcheck | direttiva `tool` di [`tools/go.mod`](../tools/go.mod) (modulo separato: non sporca `go.mod`) | Dependabot `gomod /tools` |
+| golang, alpine, distroless (tag + digest) | `Dockerfile`, `Dockerfile.remota`; il `FROM golang` è anche la Go della CI | Dependabot `docker /` |
+| cosign (`verify-images`) | `docker-compose.yml`; `scripts/verify-images.sh` lo legge da lì (`COSIGN_IMAGE` per usarlo senza checkout) | Dependabot `docker-compose /` |
+| Action | `uses: …@<sha> # vX` | Dependabot `github-actions` |
+| Trivy | `version:` in `release.yml` e `security.yml` | `trivy-version-check.yml` (PR, mai auto-merge) |
+
+Attesa: 30 giorni, 60 per le major `gomod` (docker, compose e Actions supportano solo
+`default-days`; le loro major restano manuali). In locale:
+`go tool -modfile=tools/go.mod govulncheck ./...` (stesso per `staticcheck`).
 
 ## Fuzzing
 
@@ -71,23 +82,37 @@ Un caso trovato va lasciato in `testdata/fuzz/` come regressione.
 
 ## Impostazioni del repo (applicate il 2026-12-15)
 
-`GITHUB_TOKEN` in sola lettura e senza approvazione PR; secret scanning + push protection;
-Dependabot alerts + security updates; private vulnerability reporting; CodeQL default setup
-`extended`; `sha_pinning_required`; solo squash, branch cancellati dopo il merge, auto-merge.
-GitHub App `comune-montesilvano-bot` installata (Contents, Pull requests, Workflows RW);
-secret `BOT_CLIENT_ID`/`BOT_PRIVATE_KEY` sia Actions sia Dependabot (chiave del 2026-10-21).
+- `GITHUB_TOKEN` in sola lettura e senza approvazione PR; secret scanning + push protection;
+  Dependabot alerts + security updates; private vulnerability reporting; CodeQL default setup
+  `extended`; solo squash, branch cancellati dopo il merge, auto-merge.
+- Action: `sha_pinning_required` e solo GitHub + elenco esplicito di terze parti
+  (`aquasecurity/setup-trivy`, `aquasecurity/trivy-action`, `dependabot/fetch-metadata`,
+  `docker/{build-push,login,metadata,setup-buildx}-action`, `ossf/scorecard-action`,
+  `sigstore/cosign-installer`, `step-security/harden-runner`). **Una nuova action di terze
+  parti va aggiunta all'elenco** (`PUT repos/<repo>/actions/permissions/selected-actions`),
+  comprese quelle annidate nelle composite, altrimenti il workflow fallisce.
+- GitHub App `comune-montesilvano-bot` installata (Contents, Pull requests, Workflows RW);
+  secret `BOT_CLIENT_ID`/`BOT_PRIVATE_KEY` sia Actions sia Dependabot.
+- Ruleset `main` (sostituisce la branch protection classica): niente cancellazione né
+  force-push, PR obbligatoria (0 approvazioni, thread risolti, solo squash), merge queue
+  (squash, ALLGREEN, 5/5, timeout 60 min), required check `test`, `dependency-review`,
+  `govulncheck`, `trivy-fs`, `trivy-image (rubrica)`, `trivy-image (rubrica-remota)` (non
+  strict: la coda rimette in pari), regola code scanning CodeQL (errori, sicurezza ≥ high),
+  **nessun bypass**. Ruleset `release-tags` su `refs/tags/v*`: creazione, modifica e
+  cancellazione solo agli admin.
+- `release.yml` collaudato il 2026-12-15: dry run (cause trovate su entrambe le immagini),
+  poi rebuild reale con firma, provenance e SBOM verificati da `scripts/verify-images.sh latest`.
 
-## Da completare
+## Gap residui
 
-1. **Ruleset `main`** al posto della branch protection classica (dopo il merge di questa
-   pipeline, quando i check esistono): PR obbligatoria, solo squash, thread risolti, merge
-   queue (squash, ALLGREEN), required check `test`, `dependency-review`, `govulncheck`,
-   `trivy-fs`, `trivy-image (rubrica)`, `trivy-image (rubrica-remota)`, regola code scanning
-   CodeQL, nessun bypass. **Ruleset `release-tags`** su `refs/tags/v*` (bypass solo admin).
-2. **Action consentite**: da `all` all'elenco esplicito delle action di terze parti usate.
-3. `build-push` di `release.yml` con `egress-policy: block` dopo il primo run (elenco host
-   dal log del post-step harden-runner).
-4. **E2E** (fake AD in Go + Playwright) nel job `e2e` di `release.yml`.
-5. **Autofix** delle vulnerabilità con versione corretta quando Dependabot non apre la PR
-   (govulncheck → `go get` del modulo alla versione corretta più bassa pubblicata da ≥48h).
-6. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
+1. **E2E** (fake AD in Go + Playwright) nel job `e2e` di `release.yml`.
+2. **Autofix** delle vulnerabilità con versione corretta quando Dependabot non apre la PR
+   (govulncheck → `go get` del modulo alla versione corretta più bassa con età minima,
+   `scripts/ci/gh-commit.sh` per il commit verificato, merge queue).
+3. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
+4. **Review da una seconda persona** (0 approvazioni: chi controlla l'account del maintainer
+   porta codice in produzione, firmato). Mitigazione: passkey/chiave hardware, secondo
+   maintainer appena possibile. Scorecard `CodeReview` resta basso finché è così.
+5. Badge OpenSSF Best Practices (registrazione su bestpractices.dev, Scorecard
+   `CIIBestPractices`).
+6. SLSA livello 3 (build in un workflow riutilizzabile isolato dalla firma), come ComunicaPA.
