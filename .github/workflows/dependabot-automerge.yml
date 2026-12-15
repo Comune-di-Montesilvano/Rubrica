@@ -1,0 +1,63 @@
+name: Dependabot auto-merge
+# Minor/patch di Dependabot (e security updates): auto-merge appena i required check sono
+# verdi; la PR entra nella merge queue di main, che la rimette in pari con main e rilancia i
+# check (build, test, govulncheck, Trivy sulle immagini) prima del merge.
+# Major: nessuna azione, la PR resta aperta come promemoria per l'upgrade manuale.
+# Il solo cambio di digest sullo stesso tag (alpine:3.25@sha256:a -> @sha256:b, patch
+# dell'immagine base) va in auto-merge: fetch-metadata lascia update-type vuoto.
+#
+# Token GitHub App (secret BOT_CLIENT_ID / BOT_PRIVATE_KEY) invece di GITHUB_TOKEN: le azioni
+# fatte con GITHUB_TOKEN non fanno partire altri workflow. Sul trigger pull_request di
+# Dependabot sono visibili solo i secret Dependabot: i due secret vanno salvati sia come
+# Actions sia come Dependabot secret. Permessi App: Contents RW, Pull requests RW,
+# Workflows RW (le PR github-actions toccano .github/workflows/), Metadata R.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  enable-automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Token GitHub App
+        id: app
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+
+      - name: Abilita auto-merge
+        if: steps.app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        # Con la merge queue il metodo (squash) lo decide il ruleset di main.
+        run: gh pr merge --auto "$PR_URL"
+
+      - name: Major lasciata manuale
+        if: steps.app.outcome == 'skipped'
+        env:
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          echo "::notice::Nessun auto-merge (${UPDATE_TYPE}, ${DEPS}) - PR lasciata aperta per revisione manuale."

@@ -1,0 +1,6 @@
+# Eccezioni Trivy (security.yml, release.yml, rebuild-check.sh): solo falsi positivi
+# verificati, per ID e limitate per percorso, ognuna con `statement` (perche' e quando
+# toglierla). Mai CVE reali ignorate alla cieca.
+vulnerabilities: []
+misconfigurations: []
+secrets: []

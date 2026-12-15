@@ -1,0 +1,124 @@
+name: Trivy version check
+# Trivy e' fissato a una versione nei workflow (`version:` di trivy-action) e Dependabot non
+# lo aggiorna: questo job apre una PR di aggiornamento quando esce una release piu' nuova (dopo
+# 3 giorni, per non adottare subito una release potenzialmente compromessa). La PR NON ha
+# auto-merge: il cambio del binario dello scanner resta una decisione umana. Commit verificato
+# via GraphQL col token della GitHub App, cosi' la PR fa partire i check (con GITHUB_TOKEN
+# resterebbe senza check); nei check della PR `security.yml` gira gia' con la versione nuova.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trivy-version-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # Traffico in uscita registrato (audit, non bloccato): host contattati nel log del
+      # post-step e nella pagina insights StepSecurity della run.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confronta versione fissata con ultima release
+        id: cmp
+        env:
+          COOLDOWN_DAYS: "3"
+          WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml
+        run: |
+          set -euo pipefail
+          pinned=$(grep -hoE '^\s+version: v[0-9]+\.[0-9]+\.[0-9]+' $WORKFLOWS | awk '{print $2}' | sort -u)
+          if [ "$(printf '%s\n' "$pinned" | wc -l)" -ne 1 ] || [ -z "$pinned" ]; then
+            echo "::error::Versioni Trivy fissate incoerenti o assenti: $(tr '\n' ' ' <<<"$pinned")"
+            exit 1
+          fi
+
+          # Chiamata anonima: l'org aquasecurity ha una IP allow list che rifiuta il
+          # GITHUB_TOKEN dei runner (HTTP 403) anche su risorse pubbliche.
+          release=$(curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/aquasecurity/trivy/releases/latest \
+            | jq -r '[.tag_name, .published_at] | @tsv')
+          latest=$(cut -f1 <<<"$release")
+          published=$(cut -f2 <<<"$release")
+          # Dato esterno: finisce in sed e nei file dei workflow, solo forma vX.Y.Z.
+          if ! [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag di release inatteso: $latest"
+            exit 1
+          fi
+          age_days=$(( ( $(date -u +%s) - $(date -u -d "$published" +%s) ) / 86400 ))
+          echo "Fissata: $pinned, ultima: $latest (pubblicata $published, $age_days giorni fa)"
+
+          [ "$latest" = "$pinned" ] && { echo "Trivy aggiornato."; exit 0; }
+          if [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" != "$latest" ]; then
+            echo "Fissata piu' recente dell'ultima release, niente da fare."
+            exit 0
+          fi
+          [ "$age_days" -lt "$COOLDOWN_DAYS" ] && { echo "Release troppo recente, attendo."; exit 0; }
+          printf 'pinned=%s\nlatest=%s\npublished=%s\n' "$pinned" "$latest" "$published" >> "$GITHUB_OUTPUT"
+
+      - name: Token GitHub App
+        id: app
+        if: steps.cmp.outputs.latest != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          # Commit sul branch trivy-version/* (tocca file in .github/workflows) e apertura PR.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: PR di aggiornamento
+        if: steps.cmp.outputs.latest != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          PINNED: ${{ steps.cmp.outputs.pinned }}
+          LATEST: ${{ steps.cmp.outputs.latest }}
+          PUBLISHED: ${{ steps.cmp.outputs.published }}
+          WORKFLOWS: .github/workflows/release.yml .github/workflows/security.yml
+        run: |
+          set -euo pipefail
+          branch="trivy-version/$LATEST"
+          existing=$(gh pr list -R "$REPO" --state open --head "$branch" --json number --jq '.[0].number // empty')
+          [ -n "$existing" ] && { echo "PR gia' aperta: #$existing"; exit 0; }
+
+          # Solo le righe `version:` (la versione fissata e' gia' verificata unica e coerente).
+          pinned_re=${PINNED//./\\.}
+          allow=()
+          for f in $WORKFLOWS; do
+            sed -i -E "s/^(\s+version: )$pinned_re\$/\1$LATEST/" "$f"
+            allow+=(--allow "$f")
+          done
+          if grep -qE "^\s+version: $pinned_re\$" $WORKFLOWS; then
+            echo "::error::Sostituzione incompleta"; exit 1
+          fi
+          git diff --stat
+
+          bash scripts/ci/gh-commit.sh --repo "$REPO" --branch "$branch" --base "$(git rev-parse HEAD)" \
+            --message "ci: Trivy $LATEST" "${allow[@]}"
+          url=$(gh pr create -R "$REPO" --base main --head "$branch" --title "ci: Trivy $LATEST" --body "$(cat <<EOF
+          Aggiorna Trivy da **$PINNED** a **$LATEST** (pubblicata $PUBLISHED) nell'input \`version:\` degli step \`aquasecurity/trivy-action\` di \`release.yml\` e \`security.yml\`.
+
+          Release notes: https://github.com/aquasecurity/trivy/releases/tag/$LATEST
+
+          Nessun auto-merge: leggere le release notes e mergiare a mano se i check sono verdi.
+
+          _PR aperta da \`trivy-version-check.yml\`._
+          EOF
+          )")
+          echo "PR: $url" >> "$GITHUB_STEP_SUMMARY"
