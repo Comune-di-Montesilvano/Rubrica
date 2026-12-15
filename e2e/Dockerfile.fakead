@@ -1,0 +1,18 @@
+# Finto Active Directory degli e2e (cmd/fakead). Mai in produzione.
+# GO_IMAGE: e2e/run.sh passa la stessa immagine del `FROM golang` del Dockerfile principale
+# (unica fonte, aggiornata da Dependabot), quindi qui non c'e' una versione da tenere allineata.
+ARG GO_IMAGE
+FROM ${GO_IMAGE} AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/fakead ./cmd/fakead
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/fakead ./cmd/fakead
+
+FROM scratch
+COPY --from=builder /out/fakead /usr/local/bin/fakead
+COPY e2e/fakead/directory.json /etc/fakead/directory.json
+USER 65534:65534
+EXPOSE 3389
+ENTRYPOINT ["/usr/local/bin/fakead"]

@@ -309,6 +309,7 @@ td.num { font-family: 'IBM Plex Mono'; font-variant-numeric: tabular-nums; font-
 .login-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .login-card { background: var(--paper-raised); border: 1px solid var(--line); border-radius: 10px; padding: 32px; width: 100%; max-width: 360px; }
 .login-title { font-family: 'IBM Plex Sans'; font-weight: 700; font-size: 20.5px; text-align: center; margin: 0 0 24px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.login-error { margin: 0 0 16px; padding: 10px 12px; border-radius: 6px; background: var(--danger-tint); color: var(--danger); font-size: 14px; }
 .login-field { margin-bottom: 14px; }
 .login-field label { display: block; font-size: 14px; color: var(--ink-soft); margin-bottom: 5px; }
 

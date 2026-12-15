@@ -1,0 +1,107 @@
+name: Playwright version check
+# @playwright/test (e2e/package.json) e l'immagine Playwright (PW_IMAGE in e2e/run.sh, per
+# digest) vanno aggiornati insieme: Dependabot ignora @playwright/test e non vede run.sh. Questo
+# job apre una PR con entrambi quando esiste una versione piu' nuova pubblicata da almeno 30
+# giorni (stessa attesa di Dependabot). Auto-merge attivo: Playwright serve solo ai test e il
+# job `e2e` della PR (richiesto dal ruleset) la prova con la versione nuova. Commit verificato
+# via GraphQL col token della GitHub App, cosi' la PR fa partire i check.
+on:
+  schedule:
+    - cron: "15 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playwright-version-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confronta versione fissata con le release
+        id: cmp
+        env:
+          COOLDOWN_DAYS: "30"
+        run: |
+          set -euo pipefail
+          pinned=$(jq -r '.devDependencies["@playwright/test"]' e2e/package.json)
+          img=$(sed -nE 's#^PW_IMAGE="[^"]*/playwright:v([0-9]+\.[0-9]+\.[0-9]+)-.*#\1#p' e2e/run.sh)
+          [ "$pinned" = "$img" ] || { echo "::error::package.json ($pinned) e run.sh ($img) non allineati"; exit 1; }
+
+          # Versione stabile piu' alta pubblicata da almeno COOLDOWN_DAYS giorni.
+          limit=$(date -u -d "-$COOLDOWN_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
+          latest=$(curl -fsSL --retry 3 https://registry.npmjs.org/@playwright/test \
+            | jq -r --arg limit "$limit" '.time | to_entries[]
+                | select(.key | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) | select(.value <= $limit) | .key' \
+            | sort -V | tail -n1)
+          # Dato esterno: finisce in sed e nei file, solo forma X.Y.Z.
+          [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versione inattesa: '$latest'"; exit 1; }
+          echo "Fissata: $pinned, ultima con almeno $COOLDOWN_DAYS giorni: $latest"
+          if [ "$latest" = "$pinned" ] || [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" != "$latest" ]; then
+            echo "Playwright aggiornato."
+            exit 0
+          fi
+
+          # Digest dell'immagine ufficiale della stessa versione (indice multi-arch).
+          digest=$(docker buildx imagetools inspect "mcr.microsoft.com/playwright:v$latest-noble" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Digest non trovato per v$latest-noble"; exit 1; }
+          printf 'pinned=%s\nlatest=%s\ndigest=%s\n' "$pinned" "$latest" "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Token GitHub App
+        id: app
+        if: steps.cmp.outputs.latest != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: PR di aggiornamento
+        if: steps.cmp.outputs.latest != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          PINNED: ${{ steps.cmp.outputs.pinned }}
+          LATEST: ${{ steps.cmp.outputs.latest }}
+          DIGEST: ${{ steps.cmp.outputs.digest }}
+        run: |
+          set -euo pipefail
+          branch="playwright-version/$LATEST"
+          existing=$(gh pr list -R "$REPO" --state open --head "$branch" --json number --jq '.[0].number // empty')
+          [ -n "$existing" ] && { echo "PR gia' aperta: #$existing"; exit 0; }
+
+          sed -i -E "s#^PW_IMAGE=\"[^\"]*\"#PW_IMAGE=\"mcr.microsoft.com/playwright:v$LATEST-noble@$DIGEST\"#" e2e/run.sh
+          (cd e2e && npm install --save-exact --package-lock-only --ignore-scripts --no-audit --no-fund "@playwright/test@$LATEST")
+          [ "$(jq -r '.devDependencies["@playwright/test"]' e2e/package.json)" = "$LATEST" ] || { echo "::error::package.json non aggiornato"; exit 1; }
+          git diff --stat
+
+          bash scripts/ci/gh-commit.sh --repo "$REPO" --branch "$branch" --base "$(git rev-parse HEAD)" \
+            --message "test(e2e): Playwright $LATEST" \
+            --allow e2e/run.sh --allow e2e/package.json --allow e2e/package-lock.json
+          url=$(gh pr create -R "$REPO" --base main --head "$branch" --title "test(e2e): Playwright $LATEST" --body "$(cat <<EOF
+          Aggiorna Playwright da **$PINNED** a **$LATEST** insieme: \`@playwright/test\` in \`e2e/package.json\` (+ lockfile) e l'immagine \`mcr.microsoft.com/playwright:v$LATEST-noble@$DIGEST\` in \`e2e/run.sh\`.
+
+          Release notes: https://github.com/microsoft/playwright/releases/tag/v$LATEST
+
+          Auto-merge attivo: il job \`e2e\` di questa PR prova la versione nuova.
+
+          _PR aperta da \`playwright-version-check.yml\`._
+          EOF
+          )")
+          echo "PR: $url" >> "$GITHUB_STEP_SUMMARY"
+          gh pr merge "$url" --auto

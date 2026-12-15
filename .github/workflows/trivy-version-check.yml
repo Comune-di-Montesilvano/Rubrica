@@ -1,10 +1,11 @@
 name: Trivy version check
 # Trivy e' fissato a una versione nei workflow (`version:` di trivy-action) e Dependabot non
 # lo aggiorna: questo job apre una PR di aggiornamento quando esce una release piu' nuova (dopo
-# 3 giorni, per non adottare subito una release potenzialmente compromessa). La PR NON ha
-# auto-merge: il cambio del binario dello scanner resta una decisione umana. Commit verificato
-# via GraphQL col token della GitHub App, cosi' la PR fa partire i check (con GITHUB_TOKEN
-# resterebbe senza check); nei check della PR `security.yml` gira gia' con la versione nuova.
+# 30 giorni, stessa attesa di Dependabot, per non adottare subito una release potenzialmente
+# compromessa). La PR NON ha auto-merge: il cambio del binario dello scanner resta una
+# decisione umana. Commit verificato via GraphQL col token della GitHub App, cosi' la PR fa
+# partire i check (con GITHUB_TOKEN resterebbe senza check); nei check della PR
+# `security.yml` gira gia' con la versione nuova.
 on:
   schedule:
     - cron: "0 6 * * 1"

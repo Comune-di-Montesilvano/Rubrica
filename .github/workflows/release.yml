@@ -459,13 +459,83 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.remota.yml -p smoke --env-file smoke.env down -v || true
 
+  # E2E Playwright (e2e/run.sh: stack di produzione + finto AD) sulle immagini appena firmate,
+  # per digest come smoke e in parallelo. Fallito → publish non parte e `latest` resta quello
+  # precedente.
+  e2e:
+    needs: [setup, build-push]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          # Allowlist di smoke piu': immagine Go da Docker Hub e moduli dal proxy Go (build del
+          # finto AD), immagine Playwright da MCR (blob su *.data.mcr.microsoft.com), pacchetto
+          # e2e da npm.
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            ghcr.io:443
+            pkg-containers.githubusercontent.com:443
+            registry-1.docker.io:443
+            auth.docker.io:443
+            production.cloudfront.docker.com:443
+            production.cloudflare.docker.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            proxy.golang.org:443
+            sum.golang.org:443
+            storage.googleapis.com:443
+            mcr.microsoft.com:443
+            *.data.mcr.microsoft.com:443
+            registry.npmjs.org:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: handoff
+
+      # Tag locale `e2e` sui digest firmati: si provano le immagini di questa run, mai latest.
+      - name: Immagini della run
+        run: |
+          set -euo pipefail
+          for app in rubrica rubrica-remota; do
+            img=ghcr.io/comune-di-montesilvano/$app
+            digest=$(cat "handoff/release-$app/digest")
+            docker pull -q "$img@$digest"
+            docker tag "$img@$digest" "$img:e2e"
+          done
+
+      - name: E2E Playwright
+        env:
+          IMAGE_TAG: e2e
+        run: bash e2e/run.sh
+
+      # Solo su fallimento: trace e screenshot contengono la password casuale della remota.
+      - name: Upload report e2e
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report-${{ github.run_id }}
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
+
   # Solo ora le immagini diventano raggiungibili per tag (indice copiato cosi' com'e',
   # attestazioni comprese).
   publish:
-    needs: [setup, smoke]
+    needs: [setup, smoke, e2e]
     if: >-
       !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.skip != 'true' &&
-      needs.smoke.result == 'success'
+      needs.smoke.result == 'success' && needs.e2e.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:

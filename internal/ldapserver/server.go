@@ -190,6 +190,17 @@ func (s *Server) loadEntries(baseDN string) ([]*Entry, error) {
 	return BuildEntries(baseDN, contacts, groups), nil
 }
 
+// SelectEntries applica base DN, scope e filtro come il server dei telefoni
+// (riusato dal finto AD degli e2e). found=false: base DN inesistente.
+func SelectEntries(entries []*Entry, baseDN string, scope gldap.Scope, f Filter) ([]*Entry, bool) {
+	return selectEntries(entries, baseDN, scope, f)
+}
+
+// SelectAttributes: solo gli attributi richiesti (lista vuota o "*" = tutti).
+func SelectAttributes(e *Entry, requested []string) map[string][]string {
+	return selectAttributes(e, requested)
+}
+
 // selectEntries applica base DN, scope e filtro. found=false se il base DN
 // della richiesta non corrisponde a nessuna entry (→ noSuchObject).
 func selectEntries(entries []*Entry, baseDN string, scope gldap.Scope, f Filter) ([]*Entry, bool) {

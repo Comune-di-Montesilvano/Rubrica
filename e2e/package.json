@@ -1,0 +1,13 @@
+{
+  "name": "rubrica-e2e",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Test end-to-end Playwright sullo stack di produzione di prova con finto AD (vedi README.md)",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.65.0"
+  }
+}
