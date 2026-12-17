@@ -2,6 +2,7 @@
 
 [![Go Version](https://img.shields.io/github/go-mod/go-version/Comune-di-Montesilvano/Rubrica)](https://go.dev/)
 [![License](https://img.shields.io/github/license/Comune-di-Montesilvano/Rubrica)](LICENSE)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18286/badge)](https://www.bestpractices.dev/projects/18286)
 [![Docker](https://img.shields.io/badge/docker-ready-blue)](https://github.com/Comune-di-Montesilvano/Rubrica/pkgs/container/rubrica)
 
 > Rubrica aziendale con sincronizzazione automatica da LDAP/Active Directory, numeri di gruppo centralizzati (centralino) e supporto CardDAV per Thunderbird, iOS e Android.

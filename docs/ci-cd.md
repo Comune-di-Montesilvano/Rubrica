@@ -114,12 +114,17 @@ Un caso trovato va lasciato in `testdata/fuzz/` come regressione.
 - `release.yml` collaudato il 2026-12-15: dry run (cause trovate su entrambe le immagini),
   poi rebuild reale con firma, provenance e SBOM verificati da `scripts/verify-images.sh latest`.
 
+## Badge OpenSSF Best Practices
+
+Progetto [18286](https://www.bestpractices.dev/projects/18286) su bestpractices.dev (livello
+passing, letto da Scorecard `CIIBestPractices`). Le risposte poggiano su `LICENSE` (EUPL-1.2),
+`CONTRIBUTING.md`, `SECURITY.md`, le GitHub Release e i check richiesti del ruleset: se uno di
+questi cambia, aggiornare la scheda.
+
 ## Gap residui
 
 1. `VERIFY_IMAGES=true` nello stack Portainer di produzione.
 2. **Review da una seconda persona** (0 approvazioni: chi controlla l'account del maintainer
    porta codice in produzione, firmato). Mitigazione: passkey/chiave hardware, secondo
    maintainer appena possibile. Scorecard `CodeReview` resta basso finché è così.
-3. Badge OpenSSF Best Practices (registrazione su bestpractices.dev, Scorecard
-   `CIIBestPractices`).
-4. SLSA livello 3 (build in un workflow riutilizzabile isolato dalla firma), come ComunicaPA.
+3. SLSA livello 3 (build in un workflow riutilizzabile isolato dalla firma), come ComunicaPA.
