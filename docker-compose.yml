@@ -15,7 +15,7 @@ services:
   verify-images:
     <<: *hardening
     # Variante -dev (shell busybox per il toggle); fissata per digest.
-    image: ghcr.io/sigstore/cosign/cosign:v3.1.6-dev@sha256:92c6e36fa840ec72f6c54a2c064a9de5c64fd6f489ce7eaa04641c8ee84cca58
+    image: ghcr.io/sigstore/cosign/cosign:v3.1.7-dev@sha256:f63619d72bbf4afa42f7b47a501c4f8dc0e03208878e11cf8d367ce918101316
     restart: "no"
     tmpfs:
       - /home/nonroot:mode=1777
